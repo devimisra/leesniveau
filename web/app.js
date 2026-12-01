@@ -4,7 +4,7 @@ import {
   buildChunks,
   findSeparableMatches,
   LONG_TEXT_WORD_LIMIT
-} from "./features.js?v=1.6.3";
+} from "./features.js?v=1.6.4";
 
 const APP_VERSION = "1.6.3";
 const SAMPLE_TEXTS = {
@@ -86,7 +86,7 @@ function callWorker(type, payload) {
 }
 
 function initWorker() {
-  worker = new Worker("./worker.js?v=1.6.3", { type: "module" });
+  worker = new Worker("./worker.js?v=1.6.4", { type: "module" });
   worker.onerror = event => {
     const msg = event?.message || "Failed to load worker.js";
     rejectAllPending(new Error(`Worker error: ${msg}`));
@@ -293,12 +293,21 @@ annotatedTextEl.addEventListener("click", async e => {
 
   const rect = span.getBoundingClientRect();
   popupEl.hidden = false;
-  const top = Math.min(window.innerHeight - popupEl.offsetHeight - 12, rect.bottom + window.scrollY + 6);
-  const left = Math.min(
-    window.innerWidth - popupEl.offsetWidth - 12,
-    Math.max(12, rect.left + window.scrollX)
-  );
-  popupEl.style.top = `${Math.max(12, top)}px`;
+  const popupW = popupEl.offsetWidth;
+  const popupH = popupEl.offsetHeight;
+
+  let left = rect.left;
+  if (left + popupW > window.innerWidth - 12) {
+    left = window.innerWidth - popupW - 12;
+  }
+  left = Math.max(12, left);
+
+  let top = rect.bottom + 6;
+  if (top + popupH > window.innerHeight - 12) {
+    top = Math.max(12, rect.top - popupH - 6);
+  }
+
+  popupEl.style.top = `${top}px`;
   popupEl.style.left = `${left}px`;
 });
 
@@ -311,6 +320,14 @@ document.addEventListener("click", e => {
     popupEl.hidden = true;
   }
 });
+
+window.addEventListener(
+  "scroll",
+  () => {
+    if (!popupEl.hidden) popupEl.hidden = true;
+  },
+  { passive: true }
+);
 
 document.querySelectorAll("[data-sample]").forEach(btn => {
   btn.addEventListener("click", () => {
@@ -397,7 +414,7 @@ dropZoneEl?.addEventListener("drop", e => {
 
 if ("serviceWorker" in navigator) {
   window.addEventListener("load", () => {
-    navigator.serviceWorker.register("./sw.js?v=1.6.3").catch(() => {});
+    navigator.serviceWorker.register("./sw.js?v=1.6.4").catch(() => {});
   });
 }
 
@@ -411,9 +428,9 @@ async function fetchJsonStrict(url) {
   try {
     initWorker();
     const [metaResp, dictResp, session] = await Promise.all([
-      fetchJsonStrict("./model_meta.json?v=1.6.3"),
-      fetchJsonStrict("./dictionary.json?v=1.6.3"),
-      ort.InferenceSession.create("./leesniveau_model.onnx?v=1.6.3", {
+      fetchJsonStrict("./model_meta.json?v=1.6.4"),
+      fetchJsonStrict("./dictionary.json?v=1.6.4"),
+      ort.InferenceSession.create("./leesniveau_model.onnx?v=1.6.4", {
         executionProviders: ["wasm"]
       })
     ]);

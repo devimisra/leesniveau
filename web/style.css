@@ -471,15 +471,19 @@ button,
   margin-bottom: 6px;
 }
 
+
 .word-popup {
-  position: absolute;
+  position: fixed;
   z-index: 50;
-  max-width: 340px;
-  background: var(--surface);
-  border: 1px solid var(--border);
-  border-radius: 10px;
-  padding: 12px 14px;
-  box-shadow: 0 10px 25px rgba(15, 23, 42, 0.15);
+  max-width: 280px;
+  background: #1e293b;
+  color: #f8fafc;
+  border: 1px solid #334155;
+  border-radius: 8px;
+  padding: 8px 11px;
+  font-size: 0.82rem;
+  line-height: 1.4;
+  box-shadow: 0 8px 20px rgba(15, 23, 42, 0.25);
 }
 
 .popup-top {
@@ -487,25 +491,31 @@ button,
   justify-content: space-between;
   align-items: center;
   gap: 8px;
+  font-size: 0.86rem;
 }
 
 .popup-close {
   background: none;
   border: none;
-  font-size: 1.2rem;
+  font-size: 1.05rem;
   line-height: 1;
-  color: var(--muted);
-  padding: 0 4px;
+  color: #94a3b8;
+  padding: 0 2px;
+}
+
+.popup-close:hover {
+  color: #f8fafc;
 }
 
 .popup-meta {
-  font-size: 0.8rem;
-  color: var(--muted);
-  margin: 2px 0 6px;
+  font-size: 0.72rem;
+  color: #93c5fd;
+  margin: 2px 0 4px;
 }
 
 .popup-def {
-  font-size: 0.92rem;
+  font-size: 0.8rem;
+  color: #e2e8f0;
 }
 
 .app-footer {

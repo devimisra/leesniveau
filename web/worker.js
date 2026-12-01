@@ -10,7 +10,7 @@ import {
   getBorderlineNote,
   scoreToBarPercent,
   LONG_TEXT_WORD_LIMIT
-} from "./features.js?v=1.6.2";
+} from "./features.js?v=1.6.4";
 
 let dictionary = null;
 let modelMeta = null;
