@@ -1,85 +1,94 @@
 <!DOCTYPE html>
-<html lang="nl">
+<html lang="en">
 <head>
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-  <meta name="theme-color" content="#2563eb" />
-  <link rel="manifest" href="./manifest.json" />
-  <link rel="icon" type="image/svg+xml" href="./icon.svg" />
   <title>LeesNiveau — Dutch CEFR Readability Grader</title>
   <link rel="stylesheet" href="./style.css?v=1.6.1" />
+  <script src="https://cdn.jsdelivr.net/npm/onnxruntime-web@1.19.2/dist/ort.min.js"></script>
 </head>
 <body>
   <main class="container">
-    <header>
+    <header class="app-header">
       <h1>LeesNiveau</h1>
       <p class="subtitle">Zero-backend Dutch CEFR readability grader (A1–C2) powered by WebAssembly</p>
-      <div id="status" class="status">Loading model and dictionary in background worker...</div>
+      <p id="status" class="status">Loading dictionary and ONNX model...</p>
     </header>
 
-    <section class="input-section">
-      <div class="sample-bar">
-        <span>Try a sample:</span>
-        <button type="button" class="sample-btn" data-sample="a2">A2 (NOS Makkelijke Taal)</button>
-        <button type="button" class="sample-btn" data-sample="b2">B1–B2 (Nieuws)</button>
-        <button type="button" class="sample-btn" data-sample="c1">C1 (Beleid / Opinie)</button>
+    <section class="panel input-panel">
+      <div class="sample-row">
+        <span class="sample-label">Try a sample:</span>
+        <button type="button" class="link-btn" data-sample="a2">A2 (NOS Makkelijke Taal)</button>
+        <button type="button" class="link-btn" data-sample="b2">B1–B2 (Nieuws)</button>
+        <button type="button" class="link-btn" data-sample="c1">C1 (Beleid / Opinie)</button>
       </div>
 
       <textarea
-        id="inputText"
-        rows="8"
-        placeholder="Plak hier een Nederlandse tekst of sleep een bestand (.txt, .md, .pdf, .docx, .srt, .vtt) in dit vak..."
+        id="textInput"
+        rows="7"
+        placeholder="Paste Dutch text here or upload a file below..."
       ></textarea>
 
-      <div class="actions">
-        <button id="gradeBtn" type="button" disabled>Grade Text</button>
-        <button id="uploadBtn" type="button" class="secondary-btn">Upload File</button>
-        <input
-          id="fileInput"
-          type="file"
-          accept=".txt,.md,.markdown,.pdf,.docx,.srt,.vtt"
-          hidden
-        />
+      <div id="dropZone" class="controls-row">
+        <button id="gradeBtn" type="button" class="primary-btn" disabled>Grade Text</button>
+        <label class="secondary-btn file-label">
+          Upload File
+          <input id="fileInput" type="file" accept=".txt,.md,.srt" hidden />
+        </label>
         <button id="clearBtn" type="button" class="secondary-btn">Clear</button>
-        <span class="file-hint">or drag &amp; drop .txt / .md / .pdf / .docx / .srt</span>
+        <span class="drop-hint">or drag &amp; drop .txt / .md / .srt</span>
       </div>
     </section>
 
-    <section id="results" hidden>
-      <div class="score-card">
+    <section id="resultsSection" class="results-grid" hidden>
+      <div class="panel score-panel">
         <div class="score-header">
-          <span id="cefrBadge" class="cefr-badge">—</span>
-          <span id="scoreText" class="score-text">raw score: —</span>
+          <span id="levelBadge" class="level-badge level-b1">B1</span>
+          <span id="scoreText" class="score-meta">raw score: 2.00 / 5.00</span>
         </div>
 
-        <div class="scale-bar" aria-label="CEFR scale A1 to C2">
-          <div class="scale-seg">A1</div>
-          <div class="scale-seg">A2</div>
-          <div class="scale-seg">B1</div>
-          <div class="scale-seg">B2</div>
-          <div class="scale-seg">C1</div>
-          <div class="scale-seg">C2</div>
-          <div id="scaleMarker" class="scale-marker" hidden></div>
+        <div class="cefr-scale">
+          <div class="cefr-labels">
+            <span>A1</span>
+            <span>A2</span>
+            <span>B1</span>
+            <span>B2</span>
+            <span>C1</span>
+            <span>C2</span>
+          </div>
+          <div class="cefr-bar">
+            <div id="scoreMarker" class="score-marker" style="left: 50%;"></div>
+          </div>
         </div>
 
-        <div id="shortWarning" class="warning" hidden>
-          Short text (&lt; 30 words): CEFR estimates are less stable on very brief excerpts.
+        <div class="stats-grid">
+          <div class="stat-card">
+            <div id="wordCount" class="stat-value">0</div>
+            <div class="stat-label">Words</div>
+          </div>
+          <div class="stat-card">
+            <div id="avgSentLen" class="stat-value">0.0</div>
+            <div class="stat-label">Avg Sent Len</div>
+          </div>
+          <div class="stat-card">
+            <div id="a1a2Pct" class="stat-value">0%</div>
+            <div class="stat-label">A1–A2 Vocab</div>
+          </div>
+          <div class="stat-card">
+            <div id="b2PlusPct" class="stat-value">0%</div>
+            <div class="stat-label">B2+ Vocab</div>
+          </div>
         </div>
-        <div id="langWarning" class="warning" hidden>
-          Low Dutch dictionary coverage: ensure the pasted text is in Dutch.
-        </div>
-
-        <div id="statsGrid" class="stats-grid"></div>
       </div>
 
       <div class="panel">
         <div class="panel-header">
           <h2>Annotated Text</h2>
           <div class="legend">
-            <span class="hl hl-b1">B1</span>
-            <span class="hl hl-b2">B2</span>
-            <span class="hl hl-c1">C1</span>
-            <span class="hl hl-rare">Rare / Compound</span>
+            <span class="badge badge-b1">B1</span>
+            <span class="badge badge-b2">B2</span>
+            <span class="badge badge-c1">C1</span>
+            <span class="badge badge-rare">Rare / Compound</span>
           </div>
         </div>
         <div id="annotatedText" class="annotated-text"></div>
@@ -97,17 +106,32 @@
             </button>
           </div>
         </div>
-        <ul id="vocabList"></ul>
+
+        <div id="vocabFilterBar" class="filter-bar" role="group" aria-label="Filter vocabulary by level">
+          <button type="button" class="filter-btn active" data-filter="all">All</button>
+          <button type="button" class="filter-btn" data-filter="b1">B1</button>
+          <button type="button" class="filter-btn" data-filter="b2">B2</button>
+          <button type="button" class="filter-btn" data-filter="c1">C1</button>
+          <button type="button" class="filter-btn" data-filter="rare">Rare / Compound</button>
+        </div>
+
+        <ul id="vocabList" class="vocab-list"></ul>
       </div>
     </section>
 
-    <footer>
-      <p>
-        100% client-side inference — your text never leaves your browser.
-        Lexical data: NT2Lex (CC BY-NC-SA 4.0), Wiktionary via kaikki.org (CC BY-SA 4.0), and wordfreq (CC BY-SA 4.0).
-      </p>
+    <footer class="app-footer">
+      100% client-side inference — your text never leaves your browser. Lexical data: NT2Lex (CC BY-NC-SA 4.0), Wiktionary via kaikki.org (CC BY-SA 4.0), and wordfreq (CC BY-SA 4.0).
     </footer>
   </main>
+
+  <div id="wordPopup" class="word-popup" hidden>
+    <div class="popup-top">
+      <strong id="popupWord"></strong>
+      <button id="popupClose" type="button" class="popup-close" aria-label="Close popup">&times;</button>
+    </div>
+    <div id="popupMeta" class="popup-meta"></div>
+    <div id="popupDef" class="popup-def"></div>
+  </div>
 
   <script type="module" src="./app.js?v=1.6.1"></script>
 </body>

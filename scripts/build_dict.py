@@ -10,6 +10,7 @@ NT2_LEVELS = ["A1", "A2", "B1", "B2", "C1"]
 
 MAX_GLOSSES = 3
 MAX_DEF_CHARS = 95
+POS_PRIORITY = {"noun": 0, "adj": 1, "adv": 2, "verb": 3}
 FORM_OF_PREFIXES = (
     "plural of ",
     "inflection of ",
@@ -33,12 +34,8 @@ def parse_num(val):
         return 0.0
 
 
-POS_PRIORITY = {"noun": 0, "adj": 1, "adv": 2, "verb": 3}
-
-
 def clean_gloss(raw: str) -> str:
     text = re.sub(r"\s+", " ", raw).strip()
-    # Strip trailing parenthetical elaboration if a clear gloss precedes it
     trimmed = re.sub(r"\s*\([^()]*\)\s*$", "", text).strip()
     if len(trimmed) >= 3:
         text = trimmed
@@ -103,7 +100,6 @@ with open(WIKT_PATH, "r", encoding="utf-8") as f:
                 cleaned = clean_gloss(raw_text)
                 if not cleaned:
                     continue
-                bucket = raw_defs.setdefault(word, [])
                 pos_rank = POS_PRIORITY.get(data.get("pos", ""), 4)
                 bucket = raw_defs.setdefault(word, [])
                 existing_texts = [g for _, g in bucket]
@@ -149,13 +145,8 @@ def resolve_base(start_word, first_target):
 
 
 print("3. Merging definitions, Zipf scores, lemma pointers, and homograph-safe NT2Lex levels...")
-# Tuple formats in mini_dict:
-#   Base entry:      [d, z, c]        where d: str|None, z: float, c: int|None
-#   Pointer entry:   ["=", target, c] where target: str, c: int|None
-#   NT2-only entry:  [None, 0.0, c]   where c: int
 mini_dict = {}
 
-# Base lemmas: inherit the lowest (easiest) NT2Lex level across direct + linked lemma senses
 for word, definition in base_defs.items():
     candidates = []
     if word in nt2_first:
@@ -169,7 +160,6 @@ for word, definition in base_defs.items():
     c_val = min(candidates) if candidates else None
     mini_dict[word] = [definition, round(zipf_frequency(word, "nl"), 2), c_val]
 
-# Single-hop inflection pointers
 linked_count = 0
 for word, targets in lemma_links.items():
     if word in mini_dict:
@@ -181,7 +171,6 @@ for word, targets in lemma_links.items():
         mini_dict[word] = ["=", curr, c_val]
         linked_count += 1
 
-# NT2Lex-only lemmas not present in Wiktionary (CEFR level only, no d/z)
 nt2_only_count = 0
 for word, lvl in nt2_first.items():
     if word not in mini_dict:
@@ -194,15 +183,21 @@ def is_valid_tuple(val):
         return False
     if val[0] == "=":
         target = val[1]
-        return isinstance(target, str) and target in mini_dict and isinstance(mini_dict[target][1], (int, float))
+        return (
+            isinstance(target, str)
+            and target in mini_dict
+            and isinstance(mini_dict[target][1], (int, float))
+        )
     d, z, c = val
-    return (d is None or isinstance(d, str)) and isinstance(z, (int, float)) and (c is None or isinstance(c, int))
+    return (
+        (d is None or isinstance(d, str))
+        and isinstance(z, (int, float))
+        and (c is None or isinstance(c, int))
+    )
 
 
-# Integrity guard before writing production asset
 assert all(is_valid_tuple(v) for v in mini_dict.values()), "Invalid tuple detected in dictionary!"
 
-# Quick homograph & multi-sense sanity checks
 for check_word in ("meer", "was", "kan", "wil"):
     entry = mini_dict.get(check_word)
     c_val = entry[2] if entry and len(entry) == 3 else None

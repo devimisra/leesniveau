@@ -183,7 +183,7 @@ def split_sentences(text):
 def extract_features(text):
     sent_clause_lists = split_sentences(text)
     sent_lengths = []
-    merged_tokens = []  # (word_len, resolved_tuple_or_None, raw_lower)
+    merged_tokens = []
 
     for clauses in sent_clause_lists:
         sent_word_count = 0
