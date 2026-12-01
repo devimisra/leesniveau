@@ -29,18 +29,42 @@ export function lookupExact(dictionary, lower) {
   const entry = dictionary[lower];
   if (!entry) return null;
 
+  if (Array.isArray(entry)) {
+    if (entry[0] === "=") {
+      const baseWord = entry[1];
+      const ptrC = entry[2] !== undefined ? entry[2] : null;
+      const base =
+        baseWord && Object.prototype.hasOwnProperty.call(dictionary, baseWord)
+          ? dictionary[baseWord]
+          : null;
+      if (!base || !Array.isArray(base)) {
+        return { lemma: lower, d: null, z: 0, c: ptrC };
+      }
+      const c = base[2] !== undefined && base[2] !== null ? base[2] : ptrC;
+      return {
+        lemma: baseWord,
+        d: base[0] !== undefined ? base[0] : null,
+        z: base[1] !== undefined ? base[1] : 0,
+        c
+      };
+    }
+
+    return {
+      lemma: lower,
+      d: entry[0] !== undefined ? entry[0] : null,
+      z: entry[1] !== undefined ? entry[1] : 0,
+      c: entry[2] !== undefined ? entry[2] : null
+    };
+  }
+
+  // Fallback for legacy object schema
   if (entry.l) {
     const baseWord = entry.l;
     const base = Object.prototype.hasOwnProperty.call(dictionary, baseWord)
       ? dictionary[baseWord]
       : null;
     if (!base) {
-      return {
-        lemma: lower,
-        d: null,
-        z: 0,
-        c: entry.c !== undefined ? entry.c : null
-      };
+      return { lemma: lower, d: null, z: 0, c: entry.c !== undefined ? entry.c : null };
     }
     const c = base.c !== undefined ? base.c : (entry.c !== undefined ? entry.c : null);
     return {

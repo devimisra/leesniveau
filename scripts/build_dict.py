@@ -139,14 +139,14 @@ def resolve_base(start_word, first_target):
 
 
 print("3. Merging definitions, Zipf scores, lemma pointers, and homograph-safe NT2Lex levels...")
+# Tuple formats in mini_dict:
+#   Base entry:      [d, z, c]        where d: str|None, z: float, c: int|None
+#   Pointer entry:   ["=", target, c] where target: str, c: int|None
+#   NT2-only entry:  [None, 0.0, c]   where c: int
 mini_dict = {}
 
 # Base lemmas: inherit the lowest (easiest) NT2Lex level across direct + linked lemma senses
 for word, definition in base_defs.items():
-    obj = {
-        "d": definition,
-        "z": round(zipf_frequency(word, "nl"), 2),
-    }
     candidates = []
     if word in nt2_first:
         candidates.append(nt2_first[word])
@@ -156,9 +156,8 @@ for word, definition in base_defs.items():
         base_target = resolve_base(word, target)
         if base_target and base_target in nt2_first:
             candidates.append(nt2_first[base_target])
-    if candidates:
-        obj["c"] = min(candidates)
-    mini_dict[word] = obj
+    c_val = min(candidates) if candidates else None
+    mini_dict[word] = [definition, round(zipf_frequency(word, "nl"), 2), c_val]
 
 # Single-hop inflection pointers
 linked_count = 0
@@ -168,35 +167,43 @@ for word, targets in lemma_links.items():
 
     curr = next((b for t in targets if (b := resolve_base(word, t))), None)
     if curr:
-        obj = {"l": curr}
-        if word in nt2_first and "c" not in mini_dict[curr]:
-            obj["c"] = nt2_first[word]
-        mini_dict[word] = obj
+        c_val = nt2_first[word] if (word in nt2_first and mini_dict[curr][2] is None) else None
+        mini_dict[word] = ["=", curr, c_val]
         linked_count += 1
 
 # NT2Lex-only lemmas not present in Wiktionary (CEFR level only, no d/z)
 nt2_only_count = 0
 for word, lvl in nt2_first.items():
     if word not in mini_dict:
-        mini_dict[word] = {"c": lvl}
+        mini_dict[word] = [None, 0.0, lvl]
         nt2_only_count += 1
 
+
+def is_valid_tuple(val):
+    if not isinstance(val, list) or len(val) != 3:
+        return False
+    if val[0] == "=":
+        target = val[1]
+        return isinstance(target, str) and target in mini_dict and isinstance(mini_dict[target][1], (int, float))
+    d, z, c = val
+    return (d is None or isinstance(d, str)) and isinstance(z, (int, float)) and (c is None or isinstance(c, int))
+
+
 # Integrity guard before writing production asset
-assert all(
-    ("d" in v and "z" in v)
-    or ("l" in v and "z" in mini_dict[v["l"]])
-    or ("c" in v and "l" not in v and "d" not in v)
-    for v in mini_dict.values()
-), "Invalid entry detected in dictionary!"
+assert all(is_valid_tuple(v) for v in mini_dict.values()), "Invalid tuple detected in dictionary!"
 
 # Quick homograph & multi-sense sanity checks
 for check_word in ("meer", "was", "kan", "wil"):
-    entry = mini_dict.get(check_word, {})
-    lvl = NT2_LEVELS[entry["c"]] if "c" in entry else "None"
-    print(f"   Homograph check '{check_word}': level={lvl}, z={entry.get('z')}")
+    entry = mini_dict.get(check_word)
+    c_val = entry[2] if entry and len(entry) == 3 else None
+    lvl = NT2_LEVELS[c_val] if c_val is not None else "None"
+    z_val = entry[1] if entry and len(entry) == 3 else None
+    print(f"   Homograph check '{check_word}': level={lvl}, z={z_val}")
 
 for check_word in ("kabinet", "regel", "kosten"):
-    print(f"   Multi-sense check '{check_word}': {mini_dict.get(check_word, {}).get('d')}")
+    entry = mini_dict.get(check_word)
+    d_val = entry[0] if entry and len(entry) == 3 else None
+    print(f"   Multi-sense check '{check_word}': {d_val}")
 
 print(
     f"4. Saving {len(mini_dict)} entries "

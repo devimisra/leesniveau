@@ -134,11 +134,14 @@ function getWordLookupInfo(segment, sepLemma) {
 
   if (sepLemma && dictionary && Object.prototype.hasOwnProperty.call(dictionary, sepLemma)) {
     const sepEntry = dictionary[sepLemma];
-    const lvl = sepEntry?.c !== undefined && sepEntry?.c !== null ? nt2Labels[sepEntry.c] : null;
+    const isTuple = Array.isArray(sepEntry) && sepEntry[0] !== "=";
+    const dVal = isTuple ? sepEntry[0] : sepEntry?.d;
+    const cVal = isTuple ? sepEntry[2] : sepEntry?.c;
+    const lvl = cVal !== undefined && cVal !== null ? nt2Labels[cVal] : null;
     return {
       lemma: sepLemma,
       tag: lvl ? `${lvl} · verb` : "verb",
-      meaning: sepEntry?.d || "No English gloss available"
+      meaning: dVal || "No English gloss available"
     };
   }
 

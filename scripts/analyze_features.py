@@ -92,6 +92,16 @@ def _lookup_exact(lower):
     entry = dictionary.get(lower)
     if not entry:
         return None
+    if isinstance(entry, list):
+        if entry[0] == "=":
+            base_word = entry[1]
+            ptr_c = entry[2]
+            base = dictionary.get(base_word)
+            if not base or not isinstance(base, list):
+                return (lower, 0.0, ptr_c)
+            c = base[2] if base[2] is not None else ptr_c
+            return (base_word, base[1] if base[1] is not None else 0.0, c)
+        return (lower, entry[1] if entry[1] is not None else 0.0, entry[2])
     if "l" in entry:
         base_word = entry["l"]
         base = dictionary.get(base_word)

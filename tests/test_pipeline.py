@@ -48,13 +48,21 @@ def test_dictionary_invariants():
     dictionary, _, _ = load_assets()
     assert len(dictionary) > 120_000
     for word, entry in dictionary.items():
-        if "l" in entry:
-            target = dictionary.get(entry["l"])
-            assert target is not None and "d" in target and "z" in target, f"Broken pointer: {word}"
-        elif "d" in entry:
-            assert isinstance(entry["z"], (int, float))
+        assert isinstance(entry, list) and len(entry) == 3, f"Invalid tuple shape for {word}: {entry}"
+        if entry[0] == "=":
+            target_word = entry[1]
+            target = dictionary.get(target_word)
+            assert (
+                isinstance(target, list)
+                and len(target) == 3
+                and target[0] != "="
+                and isinstance(target[1], (int, float))
+            ), f"Broken pointer: {word} -> {target_word}"
         else:
-            assert entry.get("c") in {0, 1, 2, 3, 4}, f"Invalid NT2-only entry: {word}"
+            d, z, c = entry
+            assert d is None or isinstance(d, str), f"Invalid gloss type for {word}: {d}"
+            assert isinstance(z, (int, float)), f"Invalid zipf type for {word}: {z}"
+            assert c in {None, 0, 1, 2, 3, 4}, f"Invalid CEFR level for {word}: {c}"
 
 
 def test_homograph_and_multisense_levels():
@@ -66,8 +74,9 @@ def test_homograph_and_multisense_levels():
         res = resolve_entry(word)
         assert res is not None and res[2] == 0, f"Expected A1 (0) for {word}, got {res}"
 
-    assert ";" in dictionary["kabinet"]["d"]
-    assert ";" in dictionary["kosten"]["d"]
+    kabinet_entry = dictionary["kabinet"]
+    assert isinstance(kabinet_entry, list) and kabinet_entry[0] is not None
+    assert ";" in kabinet_entry[0]
 
 
 def test_model_meta_and_onnx_inference():

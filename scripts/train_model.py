@@ -84,6 +84,16 @@ def _lookup_exact(lower):
     entry = dictionary.get(lower)
     if not entry:
         return None
+    if isinstance(entry, list):
+        if entry[0] == "=":
+            base_word = entry[1]
+            ptr_c = entry[2]
+            base = dictionary.get(base_word)
+            if not base or not isinstance(base, list):
+                return (lower, 0.0, ptr_c)
+            c = base[2] if base[2] is not None else ptr_c
+            return (base_word, base[1] if base[1] is not None else 0.0, c)
+        return (lower, entry[1] if entry[1] is not None else 0.0, entry[2])
     if "l" in entry:
         base_word = entry["l"]
         base = dictionary.get(base_word)
@@ -143,7 +153,14 @@ def find_separable_matches(clause_words):
                 continue
             candidate = particle_lower + stem
             comp_hit = _lookup_exact(candidate)
-            if comp_hit and (candidate in dictionary and ("d" in dictionary[candidate] or "c" in dictionary[candidate] or "l" in dictionary[candidate])):
+            raw_entry = dictionary.get(candidate)
+            has_entry = (
+                isinstance(raw_entry, list) and len(raw_entry) == 3
+            ) or (
+                isinstance(raw_entry, dict)
+                and ("d" in raw_entry or "c" in raw_entry or "l" in raw_entry)
+            )
+            if comp_hit and has_entry:
                 merged_len = len(raw_verb) + len(clause_words[last_idx])
                 matches[i] = (comp_hit, merged_len, "verb")
                 matches[last_idx] = (comp_hit, merged_len, "particle")
