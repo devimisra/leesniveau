@@ -9,14 +9,18 @@ import {
   extractFeaturesFromSentences,
   buildChunks,
   findSeparableMatches,
+  resolveEntry,
+  resolveInflectedUi,
+  splitCompound,
   classifyResolvedEntry,
   classifyVocabToken
-} from "./features.js?v=1.5.0";
+} from "./features.js?v=1.5.1";
 
 let session = null;
 let dictionary = null;
 let modelMeta = null;
 let lastVocabItems = [];
+let activeWordEl = null;
 let pdfjsPromise = null;
 let mammothPromise = null;
 
@@ -71,6 +75,11 @@ const vocabCountEl = document.getElementById("vocabCount");
 const exportAnkiBtn = document.getElementById("exportAnkiBtn");
 const exportCsvBtn = document.getElementById("exportCsvBtn");
 
+const wordPopupEl = document.createElement("span");
+wordPopupEl.className = "word-gloss-pop";
+wordPopupEl.setAttribute("role", "status");
+wordPopupEl.hidden = true;
+
 async function init() {
   try {
     const metaResp = await fetch("./model_meta.json", { cache: "no-store" });
@@ -110,6 +119,103 @@ function escapeHtml(str) {
     .replace(/"/g, "&quot;");
 }
 
+function hideWordPopup() {
+  wordPopupEl.hidden = true;
+  if (wordPopupEl.parentNode) {
+    wordPopupEl.parentNode.removeChild(wordPopupEl);
+  }
+  if (activeWordEl) {
+    activeWordEl.classList.remove("word-active");
+    activeWordEl = null;
+  }
+}
+
+function getWordLookupInfo(segment, sepLemma) {
+  const nt2Labels = modelMeta?.nt2_levels || ["A1", "A2", "B1", "B2", "C1"];
+
+  if (sepLemma && dictionary && Object.prototype.hasOwnProperty.call(dictionary, sepLemma)) {
+    const sepEntry = dictionary[sepLemma];
+    const resolved = {
+      lemma: sepLemma,
+      d: sepEntry?.d || null,
+      z: sepEntry?.z || 0,
+      c: sepEntry?.c !== undefined ? sepEntry.c : null
+    };
+    const lvl = resolved.c !== null ? nt2Labels[resolved.c] : null;
+    return {
+      lemma: resolved.lemma,
+      tag: lvl ? `${lvl} · verb` : "verb",
+      meaning: resolved.d || "No English gloss available"
+    };
+  }
+
+  const resolved =
+    resolveEntry(dictionary, segment) || resolveInflectedUi(dictionary, segment);
+
+  if (resolved && resolved.d) {
+    const lvl = resolved.c !== null ? nt2Labels[resolved.c] : null;
+    const tag = lvl || (resolved.z > 0 ? `Zipf ${Number(resolved.z).toFixed(1)}` : null);
+    return {
+      lemma: resolved.lemma,
+      tag,
+      meaning: resolved.d
+    };
+  }
+
+  const compound = splitCompound(dictionary, segment);
+  if (compound && compound.d) {
+    return {
+      lemma: compound.lemma,
+      tag: "Compound",
+      meaning: compound.d
+    };
+  }
+
+  if (resolved && resolved.c !== null) {
+    return {
+      lemma: resolved.lemma,
+      tag: nt2Labels[resolved.c] || null,
+      meaning: "NT2Lex entry (no English gloss available)"
+    };
+  }
+
+  return {
+    lemma: segment,
+    tag: null,
+    meaning: "Not in dictionary"
+  };
+}
+
+function showWordPopupForSpan(spanEl) {
+  if (!spanEl || !dictionary) return;
+
+  if (activeWordEl === spanEl && !wordPopupEl.hidden) {
+    hideWordPopup();
+    return;
+  }
+
+  hideWordPopup();
+  activeWordEl = spanEl;
+  activeWordEl.classList.add("word-active");
+
+  const segment = spanEl.dataset.word || spanEl.textContent || "";
+  const sepLemma = spanEl.dataset.sepLemma || "";
+  const info = getWordLookupInfo(segment, sepLemma);
+
+  const lemmaPart =
+    info.lemma.toLowerCase() !== segment.toLowerCase()
+      ? `<span class="word-gloss-lemma">(${escapeHtml(info.lemma)})</span> `
+      : "";
+  const tagPart = info.tag
+    ? `<span class="word-gloss-tag">${escapeHtml(info.tag)}</span> `
+    : "";
+
+  wordPopupEl.innerHTML =
+    `${tagPart}${lemmaPart}<span class="word-gloss-text">${escapeHtml(info.meaning)}</span>`;
+  wordPopupEl.hidden = false;
+  spanEl.insertAdjacentElement("afterend", wordPopupEl);
+}
+
 async function predictCEFR(features, logParity = true) {
   const inputName = session.inputNames[0];
   const outputName = session.outputNames[0];
@@ -132,6 +238,7 @@ async function predictCEFR(features, logParity = true) {
 }
 
 function renderVocabulary(text) {
+  hideWordPopup();
   const sentSegmenter = new Intl.Segmenter("nl", { granularity: "sentence" });
   const wordSegmenter = new Intl.Segmenter("nl", { granularity: "word" });
   const vocabMap = new Map();
@@ -173,18 +280,22 @@ function renderVocabulary(text) {
         ? classifyResolvedEntry(sepOverride.resolved, sepOverride.resolved.lemma, dictionary, modelMeta)
         : classifyVocabToken(segment, dictionary, modelMeta);
 
+      const sepAttr = sepOverride?.resolved?.lemma
+        ? ` data-sep-lemma="${escapeHtml(sepOverride.resolved.lemma)}"`
+        : "";
+
       if (item) {
         const tooltip = escapeHtml(`[${item.badge}] ${item.word}: ${item.definition}`);
-        html += `<span class="hl hl-${item.cssKey}" title="${tooltip}">${escapeHtml(segment)}</span>`;
+        html += `<span class="word-token hl hl-${item.cssKey}" data-word="${escapeHtml(segment)}"${sepAttr} title="${tooltip}">${escapeHtml(segment)}</span>`;
         if (!vocabMap.has(item.key)) {
           vocabMap.set(item.key, { ...item, context: cleanContext });
         }
       } else {
-        html += escapeHtml(segment);
+        html += `<span class="word-token" data-word="${escapeHtml(segment)}"${sepAttr}>${escapeHtml(segment)}</span>`;
       }
     }
   }
-  
+
   annotatedTextEl.innerHTML = html;
 
   const sortedItems = [...vocabMap.values()].sort(
@@ -503,6 +614,22 @@ async function runGrade() {
   }
 }
 
+annotatedTextEl.addEventListener("click", e => {
+  const tokenEl = e.target.closest(".word-token");
+  if (tokenEl) {
+    e.stopPropagation();
+    showWordPopupForSpan(tokenEl);
+  } else if (!e.target.closest(".word-gloss-pop")) {
+    hideWordPopup();
+  }
+});
+
+document.addEventListener("click", e => {
+  if (!e.target.closest(".word-token") && !e.target.closest(".word-gloss-pop")) {
+    hideWordPopup();
+  }
+});
+
 gradeBtn.addEventListener("click", runGrade);
 exportAnkiBtn.addEventListener("click", exportAnkiTsv);
 exportCsvBtn.addEventListener("click", exportCsv);
@@ -524,6 +651,7 @@ inputEl.addEventListener("drop", e => {
 });
 
 clearBtn.addEventListener("click", () => {
+  hideWordPopup();
   inputEl.value = "";
   lastVocabItems = [];
   exportAnkiBtn.disabled = true;
