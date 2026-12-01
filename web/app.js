@@ -4,27 +4,24 @@ import {
   buildChunks,
   findSeparableMatches,
   LONG_TEXT_WORD_LIMIT
-} from "./features.js?v=1.6.2";
+} from "./features.js?v=1.6.3";
 
-const APP_VERSION = "1.6.2";
+const APP_VERSION = "1.6.3";
 const SAMPLE_TEXTS = {
-  a2: (
-    "Het NOS Journaal in Makkelijke Taal heeft minder onderwerpen dan de andere journaals. "
-    "De presentator geeft meer uitleg en er worden geen moeilijke woorden gebruikt. "
-    "Ook het tempo en het gebruik van beeld is rustiger. "
-    "Kijkers van het eerdere weekjournaal (NOS Nieuws van de Week) vinden dat prettig, zo blijkt uit hun reacties."
-  ),
-  b2: (
-    "Nederlandse gemeenten maken zich steeds meer zorgen over het tekort aan betaalbare huurwoningen. "
-    "Hoewel het kabinet vorig jaar nieuwe maatregelen aankondigde om de woningbouw te versnellen, "
-    "lopen veel projecten vertraging op door gestegen bouwkosten en stikstofregels. "
-    "Woningcorporaties pleiten daarom voor snellere vergunningsprocedures en meer financiële steun vanuit Den Haag."
-  ),
-  c1: (
-    "De toenemende verwevenheid van geopolitieke belangen en mondiale toeleveringsketens dwingt Europese beleidsmakers "
-    "tot een fundamentele heroverweging van hun industriestrategie. Waar decennialang werd uitgegaan van ongehinderde "
+  a2:
+    "Het NOS Journaal in Makkelijke Taal heeft minder onderwerpen dan de andere journaals. " +
+    "De presentator geeft meer uitleg en er worden geen moeilijke woorden gebruikt. " +
+    "Ook het tempo en het gebruik van beeld is rustiger. " +
+    "Kijkers van het eerdere weekjournaal (NOS Nieuws van de Week) vinden dat prettig, zo blijkt uit hun reacties.",
+  b2:
+    "Nederlandse gemeenten maken zich steeds meer zorgen over het tekort aan betaalbare huurwoningen. " +
+    "Hoewel het kabinet vorig jaar nieuwe maatregelen aankondigde om de woningbouw te versnellen, " +
+    "lopen veel projecten vertraging op door gestegen bouwkosten en stikstofregels. " +
+    "Woningcorporaties pleiten daarom voor snellere vergunningsprocedures en meer financiële steun vanuit Den Haag.",
+  c1:
+    "De toenemende verwevenheid van geopolitieke belangen en mondiale toeleveringsketens dwingt Europese beleidsmakers " +
+    "tot een fundamentele heroverweging van hun industriestrategie. Waar decennialang werd uitgegaan van ongehinderde " +
     "marktintegratie als waarborg voor welvaart, verschuift de nadruk thans naar strategische autonomie en weerbaarheid."
-  )
 };
 
 const statusEl = document.getElementById("status");
@@ -73,6 +70,13 @@ function escapeHtml(str) {
     .replace(/'/g, "&#39;");
 }
 
+function rejectAllPending(err) {
+  for (const [id, pending] of pendingRequests.entries()) {
+    pendingRequests.delete(id);
+    pending.reject(err);
+  }
+}
+
 function callWorker(type, payload) {
   return new Promise((resolve, reject) => {
     const id = ++reqCounter;
@@ -82,17 +86,16 @@ function callWorker(type, payload) {
 }
 
 function initWorker() {
-  worker = new Worker("./worker.js?v=1.6.2", { type: "module" });
+  worker = new Worker("./worker.js?v=1.6.3", { type: "module" });
+  worker.onerror = event => {
+    const msg = event?.message || "Failed to load worker.js";
+    rejectAllPending(new Error(`Worker error: ${msg}`));
+  };
+  worker.onmessageerror = () => {
+    rejectAllPending(new Error("Worker message deserialization error"));
+  };
   worker.onmessage = event => {
     const { type, id, payload, error } = event.data;
-    if (type === "INIT_DONE") {
-      const pending = pendingRequests.get(id);
-      if (pending) {
-        pendingRequests.delete(id);
-        pending.resolve(payload);
-      }
-      return;
-    }
     const pending = pendingRequests.get(id);
     if (!pending) return;
     pendingRequests.delete(id);
@@ -394,17 +397,23 @@ dropZoneEl?.addEventListener("drop", e => {
 
 if ("serviceWorker" in navigator) {
   window.addEventListener("load", () => {
-    navigator.serviceWorker.register("./sw.js?v=1.6.2").catch(() => {});
+    navigator.serviceWorker.register("./sw.js?v=1.6.3").catch(() => {});
   });
+}
+
+async function fetchJsonStrict(url) {
+  const res = await fetch(url);
+  if (!res.ok) throw new Error(`HTTP ${res.status} loading ${url}`);
+  return res.json();
 }
 
 (async function bootstrap() {
   try {
     initWorker();
     const [metaResp, dictResp, session] = await Promise.all([
-      fetch("./model_meta.json?v=1.6.2").then(r => r.json()),
-      fetch("./dictionary.json?v=1.6.2").then(r => r.json()),
-      ort.InferenceSession.create("./leesniveau_model.onnx?v=1.6.2", {
+      fetchJsonStrict("./model_meta.json?v=1.6.3"),
+      fetchJsonStrict("./dictionary.json?v=1.6.3"),
+      ort.InferenceSession.create("./leesniveau_model.onnx?v=1.6.3", {
         executionProviders: ["wasm"]
       })
     ]);
@@ -414,6 +423,7 @@ if ("serviceWorker" in navigator) {
     ortSession = session;
     inputName = ortSession.inputNames[0];
 
+    statusEl.textContent = "Initializing vocabulary worker...";
     await callWorker("INIT", { dictionary, modelMeta });
     gradeBtn.disabled = false;
     statusEl.textContent = `Ready (app v${APP_VERSION} · model v${modelMeta.version}). Paste Dutch text or drop a file below.`;
