@@ -75,10 +75,11 @@ const vocabCountEl = document.getElementById("vocabCount");
 const exportAnkiBtn = document.getElementById("exportAnkiBtn");
 const exportCsvBtn = document.getElementById("exportCsvBtn");
 
-const wordPopupEl = document.createElement("span");
+const wordPopupEl = document.createElement("div");
 wordPopupEl.className = "word-gloss-pop";
 wordPopupEl.setAttribute("role", "status");
 wordPopupEl.hidden = true;
+document.body.appendChild(wordPopupEl);
 
 async function init() {
   try {
@@ -121,13 +122,31 @@ function escapeHtml(str) {
 
 function hideWordPopup() {
   wordPopupEl.hidden = true;
-  if (wordPopupEl.parentNode) {
-    wordPopupEl.parentNode.removeChild(wordPopupEl);
-  }
   if (activeWordEl) {
     activeWordEl.classList.remove("word-active");
     activeWordEl = null;
   }
+}
+
+function positionWordPopup(clientX, clientY) {
+  const pad = 10;
+  const offset = 10;
+  const rect = wordPopupEl.getBoundingClientRect();
+  const vw = window.innerWidth;
+  const vh = window.innerHeight;
+
+  let left = clientX + offset;
+  let top = clientY + offset;
+
+  if (left + rect.width > vw - pad) {
+    left = Math.max(pad, clientX - rect.width - offset);
+  }
+  if (top + rect.height > vh - pad) {
+    top = Math.max(pad, clientY - rect.height - offset);
+  }
+
+  wordPopupEl.style.left = `${Math.round(left)}px`;
+  wordPopupEl.style.top = `${Math.round(top)}px`;
 }
 
 function getWordLookupInfo(segment, sepLemma) {
@@ -186,7 +205,7 @@ function getWordLookupInfo(segment, sepLemma) {
   };
 }
 
-function showWordPopupForSpan(spanEl) {
+function showWordPopupForSpan(spanEl, clientX, clientY) {
   if (!spanEl || !dictionary) return;
 
   if (activeWordEl === spanEl && !wordPopupEl.hidden) {
@@ -213,7 +232,13 @@ function showWordPopupForSpan(spanEl) {
   wordPopupEl.innerHTML =
     `${tagPart}${lemmaPart}<span class="word-gloss-text">${escapeHtml(info.meaning)}</span>`;
   wordPopupEl.hidden = false;
-  spanEl.insertAdjacentElement("afterend", wordPopupEl);
+
+  if (typeof clientX === "number" && typeof clientY === "number") {
+    positionWordPopup(clientX, clientY);
+  } else {
+    const r = spanEl.getBoundingClientRect();
+    positionWordPopup(r.left, r.bottom);
+  }
 }
 
 async function predictCEFR(features, logParity = true) {
@@ -618,7 +643,7 @@ annotatedTextEl.addEventListener("click", e => {
   const tokenEl = e.target.closest(".word-token");
   if (tokenEl) {
     e.stopPropagation();
-    showWordPopupForSpan(tokenEl);
+    showWordPopupForSpan(tokenEl, e.clientX, e.clientY);
   } else if (!e.target.closest(".word-gloss-pop")) {
     hideWordPopup();
   }
