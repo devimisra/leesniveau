@@ -1,4 +1,4 @@
-import { WORD_RE } from "./features.js?v=1.6.0";
+import { WORD_RE } from "./features.js?v=1.6.1";
 
 let modelMeta = null;
 let lastVocabItems = [];
@@ -65,7 +65,7 @@ wordPopupEl.setAttribute("role", "status");
 wordPopupEl.hidden = true;
 document.body.appendChild(wordPopupEl);
 
-const worker = new Worker("./worker.js?v=1.6.0", { type: "module" });
+const worker = new Worker("./worker.js?v=1.6.1", { type: "module" });
 
 worker.addEventListener("message", event => {
   const { id, ok, data, error } = event.data || {};
@@ -517,7 +517,7 @@ document.querySelectorAll(".sample-btn").forEach(btn => {
 
 async function init() {
   if ("serviceWorker" in navigator) {
-    navigator.serviceWorker.register("./sw.js?v=1.6.0").catch(err => {
+    navigator.serviceWorker.register("./sw.js?v=1.6.1").catch(err => {
       console.warn("Service worker registration failed:", err);
     });
   }

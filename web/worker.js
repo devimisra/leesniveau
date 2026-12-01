@@ -15,7 +15,7 @@ import {
   splitCompound,
   classifyResolvedEntry,
   classifyVocabToken
-} from "./features.js?v=1.6.0";
+} from "./features.js?v=1.6.1";
 
 let session = null;
 let dictionary = null;
@@ -34,7 +34,7 @@ async function initWorker() {
   if (!metaResp.ok) throw new Error(`model_meta.json HTTP ${metaResp.status}`);
   modelMeta = await metaResp.json();
 
-  const v = encodeURIComponent(modelMeta.version || "1.6.0");
+  const v = encodeURIComponent(modelMeta.version || "1.6.1");
   const [modelResp, dictResp] = await Promise.all([
     fetch(`./leesniveau_model.onnx?v=${v}`),
     fetch(`./dictionary.json?v=${v}`)
