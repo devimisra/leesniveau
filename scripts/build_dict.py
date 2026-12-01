@@ -42,6 +42,17 @@ def clean_gloss(raw: str) -> str:
     return text.rstrip(".:;")
 
 
+def extract_form_of_target(raw_text: str) -> str | None:
+    lower = raw_text.strip().lower()
+    for prefix in FORM_OF_PREFIXES:
+        if lower.startswith(prefix):
+            rest = lower[len(prefix):].strip()
+            rest = re.sub(r"\s*\([^()]*\)\s*$", "", rest).strip().rstrip(".:;,")
+            if rest and " " not in rest and any(ch.isalpha() for ch in rest):
+                return rest
+    return None
+
+
 def is_redundant_gloss(candidate: str, existing: list[str]) -> bool:
     cand_norm = candidate.lower()
     if cand_norm.startswith(FORM_OF_PREFIXES):
@@ -96,6 +107,13 @@ with open(WIKT_PATH, "r", encoding="utf-8") as f:
             elif glosses:
                 raw_text = glosses[0].strip()
                 if not raw_text or raw_text.endswith(":"):
+                    continue
+                inferred_target = extract_form_of_target(raw_text)
+                if inferred_target:
+                    if inferred_target != word:
+                        targets = lemma_links.setdefault(word, [])
+                        if inferred_target not in targets:
+                            targets.append(inferred_target)
                     continue
                 cleaned = clean_gloss(raw_text)
                 if not cleaned:

@@ -2,11 +2,10 @@ import {
   splitSentences,
   extractFeaturesFromSentences,
   buildChunks,
-  findSeparableMatches,
   LONG_TEXT_WORD_LIMIT
-} from "./features.js?v=1.6.4";
+} from "./features.js?v=1.6.5";
 
-const APP_VERSION = "1.6.3";
+const APP_VERSION = "1.6.5";
 const SAMPLE_TEXTS = {
   a2:
     "Het NOS Journaal in Makkelijke Taal heeft minder onderwerpen dan de andere journaals. " +
@@ -38,6 +37,9 @@ const wordCountEl = document.getElementById("wordCount");
 const avgSentLenEl = document.getElementById("avgSentLen");
 const a1a2PctEl = document.getElementById("a1a2Pct");
 const b2PlusPctEl = document.getElementById("b2PlusPct");
+const chunkSummaryBarEl = document.getElementById("chunkSummaryBar");
+const chunkSummaryLabelEl = document.getElementById("chunkSummaryLabel");
+const chunkBadgesEl = document.getElementById("chunkBadges");
 const whyTargetLevelEl = document.getElementById("whyTargetLevel");
 const whyListEl = document.getElementById("whyList");
 const annotatedTextEl = document.getElementById("annotatedText");
@@ -86,7 +88,7 @@ function callWorker(type, payload) {
 }
 
 function initWorker() {
-  worker = new Worker("./worker.js?v=1.6.4", { type: "module" });
+  worker = new Worker("./worker.js?v=1.6.5", { type: "module" });
   worker.onerror = event => {
     const msg = event?.message || "Failed to load worker.js";
     rejectAllPending(new Error(`Worker error: ${msg}`));
@@ -102,6 +104,31 @@ function initWorker() {
     if (error) pending.reject(new Error(error));
     else pending.resolve(payload);
   };
+}
+
+function renderChunkSummary(chunkSummary) {
+  if (!chunkSummaryBarEl || !chunkBadgesEl) return;
+
+  if (
+    !chunkSummary ||
+    !Array.isArray(chunkSummary.levelDistribution) ||
+    chunkSummary.levelDistribution.length <= 1
+  ) {
+    chunkSummaryBarEl.hidden = true;
+    chunkBadgesEl.innerHTML = "";
+    return;
+  }
+
+  if (chunkSummaryLabelEl) {
+    chunkSummaryLabelEl.textContent = `Sections (${chunkSummary.chunkCount}):`;
+  }
+  chunkBadgesEl.innerHTML = chunkSummary.levelDistribution
+    .map((lvl, idx) => {
+      const lower = String(lvl).toLowerCase();
+      return `<span class="chunk-badge level-${escapeHtml(lower)}">Section ${idx + 1}: <strong>${escapeHtml(lvl)}</strong></span>`;
+    })
+    .join("");
+  chunkSummaryBarEl.hidden = false;
 }
 
 function renderWhyDrivers(predLabel, drivers) {
@@ -241,6 +268,7 @@ async function runGrade() {
     a1a2PctEl.textContent = `${Math.round(res.stats.a1a2Pct)}%`;
     b2PlusPctEl.textContent = `${Math.round(res.stats.b2PlusPct)}%`;
 
+    renderChunkSummary(res.chunkSummary);
     renderWhyDrivers(res.predLabel, res.whyDrivers);
     annotatedTextEl.innerHTML = res.annotatedHtml;
     renderVocabList(res.vocabItems);
@@ -265,27 +293,7 @@ annotatedTextEl.addEventListener("click", async e => {
   const word = span.dataset.word || span.textContent.trim();
   if (!word) return;
 
-  let sepLemma = null;
-  const sentClauseLists = splitSentences(textInputEl.value);
-  const allTokens = Array.from(annotatedTextEl.querySelectorAll(".word-token"));
-  const clickedIdx = allTokens.indexOf(span);
-
-  if (clickedIdx >= 0) {
-    let flatIdx = 0;
-    for (const clauses of sentClauseLists) {
-      for (const clauseWords of clauses) {
-        const sepMap = findSeparableMatches(clauseWords, dictionary);
-        for (let i = 0; i < clauseWords.length; i++) {
-          if (flatIdx === clickedIdx) {
-            const m = sepMap.get(i);
-            if (m) sepLemma = m.resolved.lemma;
-          }
-          flatIdx++;
-        }
-      }
-    }
-  }
-
+  const sepLemma = span.dataset.sep || null;
   const info = await callWorker("LOOKUP_WORD", { word, sepLemma });
   popupWordEl.textContent = info.lemma;
   popupMetaEl.textContent = info.tag;
@@ -342,6 +350,7 @@ clearBtn.addEventListener("click", () => {
   textInputEl.value = "";
   resultsSectionEl.hidden = true;
   popupEl.hidden = true;
+  renderChunkSummary(null);
   if (whyListEl) whyListEl.innerHTML = "";
   activeVocabFilter = "all";
   lastVocabItems = [];
@@ -414,7 +423,7 @@ dropZoneEl?.addEventListener("drop", e => {
 
 if ("serviceWorker" in navigator) {
   window.addEventListener("load", () => {
-    navigator.serviceWorker.register("./sw.js?v=1.6.4").catch(() => {});
+    navigator.serviceWorker.register("./sw.js?v=1.6.5").catch(() => {});
   });
 }
 
@@ -428,9 +437,9 @@ async function fetchJsonStrict(url) {
   try {
     initWorker();
     const [metaResp, dictResp, session] = await Promise.all([
-      fetchJsonStrict("./model_meta.json?v=1.6.4"),
-      fetchJsonStrict("./dictionary.json?v=1.6.4"),
-      ort.InferenceSession.create("./leesniveau_model.onnx?v=1.6.4", {
+      fetchJsonStrict("./model_meta.json?v=1.6.5"),
+      fetchJsonStrict("./dictionary.json?v=1.6.5"),
+      ort.InferenceSession.create("./leesniveau_model.onnx?v=1.6.5", {
         executionProviders: ["wasm"]
       })
     ]);

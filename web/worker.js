@@ -11,7 +11,7 @@ import {
   getBorderlineNote,
   scoreToBarPercent,
   LONG_TEXT_WORD_LIMIT
-} from "./features.js?v=1.6.4";
+} from "./features.js?v=1.6.5";
 
 let dictionary = null;
 let modelMeta = null;
@@ -70,6 +70,21 @@ function escapeHtml(str) {
     .replace(/'/g, "&#39;");
 }
 
+function resolveWithUiFallback(rawWord) {
+  const direct = resolveEntry(dictionary, rawWord);
+  if (direct && direct.d) return direct;
+
+  const inflected = resolveInflectedUi(dictionary, rawWord);
+  if (inflected && inflected.d) {
+    return {
+      ...inflected,
+      c: inflected.c !== null && inflected.c !== undefined ? inflected.c : (direct?.c ?? null)
+    };
+  }
+
+  return direct;
+}
+
 function renderAnnotatedText(rawText) {
   const sentClauseLists = splitSentences(rawText);
   const flatClauseWords = [];
@@ -97,18 +112,17 @@ function renderAnnotatedText(rawText) {
       ptr++;
     }
 
-    const resolved = sep
-      ? sep.resolved
-      : resolveEntry(dictionary, token) || resolveInflectedUi(dictionary, token);
+    const resolved = sep ? sep.resolved : resolveWithUiFallback(token);
     const vocabInfo = classifyResolvedEntry(resolved, token, dictionary, modelMeta);
+    const sepAttr = sep ? ` data-sep="${escapeHtml(sep.resolved.lemma)}"` : "";
 
     if (vocabInfo) {
       if (!vocabMap.has(vocabInfo.key)) {
         vocabMap.set(vocabInfo.key, vocabInfo);
       }
-      return `<span class="word-token hl hl-${vocabInfo.cssKey}" data-word="${escapeHtml(token)}">${escapeHtml(token)}</span>`;
+      return `<span class="word-token hl hl-${vocabInfo.cssKey}" data-word="${escapeHtml(token)}"${sepAttr}>${escapeHtml(token)}</span>`;
     }
-    return `<span class="word-token" data-word="${escapeHtml(token)}">${escapeHtml(token)}</span>`;
+    return `<span class="word-token" data-word="${escapeHtml(token)}"${sepAttr}>${escapeHtml(token)}</span>`;
   });
 
   const vocabItems = Array.from(vocabMap.values()).sort((a, b) => a.sortRank - b.sortRank);
@@ -152,58 +166,81 @@ function buildWhyThisLevel(features, predLabel) {
     .sort((a, b) => b.importance - a.importance);
 }
 
+function formatEntryTag(entry, nt2Labels, extraLabel = null) {
+  const lvl = entry.c !== null && entry.c !== undefined ? nt2Labels[entry.c] : null;
+  const parts = [];
+  if (lvl) parts.push(lvl);
+  if (extraLabel) parts.push(extraLabel);
+  if (entry.z > 0) parts.push(`Zipf ${entry.z}`);
+  if (!parts.length) parts.push("Lexical entry");
+  return parts.join(" · ");
+}
+
 function getWordLookupInfo(rawWord, sepLemma = null) {
   const nt2Labels = modelMeta?.nt2_levels || ["A1", "A2", "B1", "B2", "C1"];
 
-  if (sepLemma && dictionary && Object.prototype.hasOwnProperty.call(dictionary, sepLemma)) {
-    const sepEntry = dictionary[sepLemma];
-    const isTuple = Array.isArray(sepEntry) && sepEntry[0] !== "=";
-    const dVal = isTuple ? sepEntry[0] : sepEntry?.d;
-    const cVal = isTuple ? sepEntry[2] : sepEntry?.c;
-    const lvl = cVal !== undefined && cVal !== null ? nt2Labels[cVal] : null;
+  if (sepLemma) {
+    const sepResolved = resolveWithUiFallback(sepLemma);
+    if (sepResolved) {
+      const meaning =
+        sepResolved.d ||
+        splitCompound(dictionary, sepLemma)?.d ||
+        "NT2Lex verb (no English gloss available)";
+      return {
+        lemma: sepResolved.lemma,
+        tag: formatEntryTag(sepResolved, nt2Labels, "separable verb"),
+        meaning
+      };
+    }
+  }
+
+  const direct = resolveEntry(dictionary, rawWord);
+  if (direct && direct.d) {
     return {
-      lemma: sepLemma,
-      tag: lvl ? `${lvl} · verb` : "verb",
-      meaning: dVal || "No English gloss available"
+      lemma: direct.lemma,
+      tag: formatEntryTag(direct, nt2Labels),
+      meaning: direct.d
     };
   }
 
-  const resolved =
-    resolveEntry(dictionary, rawWord) ||
-    resolveInflectedUi(dictionary, rawWord) ||
-    splitCompound(dictionary, rawWord);
-
-  if (!resolved) {
+  const inflected = resolveInflectedUi(dictionary, rawWord);
+  if (inflected && inflected.d) {
+    const merged = {
+      ...inflected,
+      c: inflected.c !== null && inflected.c !== undefined ? inflected.c : (direct?.c ?? null)
+    };
     return {
-      lemma: rawWord.toLowerCase(),
-      tag: "Unlisted / OOV",
-      meaning: "Not found in Wiktionary or NT2Lex"
+      lemma: merged.lemma,
+      tag: formatEntryTag(merged, nt2Labels),
+      meaning: merged.d
     };
   }
 
-  if (resolved.isCompound) {
+  const compound = splitCompound(dictionary, rawWord);
+  if (compound && compound.d) {
+    const merged = {
+      ...compound,
+      c: direct?.c ?? null
+    };
     return {
-      lemma: resolved.lemma,
-      tag: `Compound · min Zipf ${resolved.z}`,
-      meaning: resolved.d
+      lemma: compound.lemma,
+      tag: formatEntryTag(merged, nt2Labels, "Compound"),
+      meaning: compound.d
     };
   }
 
-  const lvl = resolved.c !== null && resolved.c !== undefined ? nt2Labels[resolved.c] : null;
-  const tagParts = [];
-  if (lvl) tagParts.push(lvl);
-  if (resolved.z > 0) tagParts.push(`Zipf ${resolved.z}`);
-  if (!tagParts.length) tagParts.push("Lexical entry");
-
-  const meaning =
-    resolved.d ||
-    splitCompound(dictionary, rawWord)?.d ||
-    "NT2Lex vocabulary (no English gloss available)";
+  if (direct) {
+    return {
+      lemma: direct.lemma,
+      tag: formatEntryTag(direct, nt2Labels),
+      meaning: "NT2Lex vocabulary (no English gloss available)"
+    };
+  }
 
   return {
-    lemma: resolved.lemma,
-    tag: tagParts.join(" · "),
-    meaning
+    lemma: rawWord.toLowerCase(),
+    tag: "Unlisted / OOV",
+    meaning: "Not found in Wiktionary or NT2Lex"
   };
 }
 

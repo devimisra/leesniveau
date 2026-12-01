@@ -279,6 +279,42 @@ button,
   color: var(--muted);
 }
 
+.chunk-summary {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+  margin-top: 12px;
+  padding-top: 10px;
+  border-top: 1px solid var(--border);
+}
+
+.chunk-summary[hidden] {
+  display: none;
+}
+
+.chunk-summary-label {
+  font-size: 0.82rem;
+  font-weight: 600;
+  color: var(--muted);
+}
+
+.chunk-badges {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+}
+
+.chunk-badge {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  padding: 2px 9px;
+  border-radius: 999px;
+  font-size: 0.78rem;
+  font-weight: 500;
+}
+
 .why-panel {
   margin-top: 14px;
   border-top: 1px solid var(--border);
@@ -470,7 +506,6 @@ button,
 .vocab-list li {
   margin-bottom: 6px;
 }
-
 
 .word-popup {
   position: fixed;

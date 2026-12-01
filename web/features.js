@@ -155,50 +155,108 @@ export function splitSentenceClauses(sentenceStr) {
     .filter(words => words.length > 0);
 }
 
-// UI-only helper: resolve inflected Dutch adjectives/comparatives/superlatives (snellere -> snel, langjarige -> langjarig)
+function expandStemCandidates(base, vowels) {
+  const out = [base];
+
+  // Geminate consonant reduction (snell -> snel, mannet -> man)
+  if (base.length >= 4 && base.at(-1) === base.at(-2) && !vowels.includes(base.at(-1))) {
+    out.push(base.slice(0, -1));
+  }
+
+  // Open-syllable long vowel restoration (langjarig, groot -> grote)
+  if (
+    base.length >= 3 &&
+    !vowels.includes(base.at(-1)) &&
+    "aeou".includes(base.at(-2)) &&
+    !vowels.includes(base.at(-3))
+  ) {
+    out.push(base.slice(0, -1) + base.at(-2) + base.at(-1));
+  }
+
+  // -el -> -eel (actuele -> actueel, culturele -> cultureel)
+  if (base.endsWith("el") && base.length >= 4) {
+    out.push(base.slice(0, -2) + "eel");
+  }
+
+  // Final devoicing v -> f, z -> s (actieve -> actief, boze -> boos)
+  if (base.endsWith("v")) {
+    out.push(base.slice(0, -1) + "f");
+  } else if (base.endsWith("z")) {
+    out.push(base.slice(0, -1) + "s");
+    if (base.length >= 3 && "aeou".includes(base.at(-2)) && !vowels.includes(base.at(-3))) {
+      out.push(base.slice(0, -2) + base.at(-2) + "s");
+    }
+  }
+
+  // Diaeresis cleanup (financiële -> financieel, materiële -> materieel)
+  if (base.includes("ë")) {
+    const clean = base.replace(/ë/g, "e");
+    out.push(clean);
+    if (clean.endsWith("iel")) out.push(clean.slice(0, -3) + "ieel");
+    else if (clean.endsWith("el")) out.push(clean.slice(0, -2) + "eel");
+  }
+
+  return out;
+}
+
+// UI-only helper: resolve inflected adjectives, comparatives/superlatives, plurals, diminutives, and participles
 export function resolveInflectedUi(dictionary, rawWord) {
   const lower = rawWord.toLowerCase().replace(/’/g, "'");
-  if (lower.length < 5) return null;
+  if (lower.length < 4) return null;
 
   const vowels = "aeiouy";
   const candidates = [];
 
-  for (const suf of ["ere", "ste", "er", "st", "e"]) {
-    if (!lower.endsWith(suf) || lower.length - suf.length < 3) continue;
-    const base = lower.slice(0, -suf.length);
-    candidates.push(base);
+  // 1. -heden -> -heid (mogelijkheden -> mogelijkheid)
+  if (lower.endsWith("heden") && lower.length >= 7) {
+    candidates.push(lower.slice(0, -5) + "heid");
+  }
 
-    if (base.length >= 4 && base.at(-1) === base.at(-2) && !vowels.includes(base.at(-1))) {
-      candidates.push(base.slice(0, -1));
-    }
-
-    if (
-      base.length >= 3 &&
-      !vowels.includes(base.at(-1)) &&
-      "aeou".includes(base.at(-2)) &&
-      !vowels.includes(base.at(-3))
-    ) {
-      candidates.push(base.slice(0, -1) + base.at(-2) + base.at(-1));
-    }
-
-    if (base.endsWith("v")) {
-      candidates.push(base.slice(0, -1) + "f");
-    } else if (base.endsWith("z")) {
-      candidates.push(base.slice(0, -1) + "s");
-      if (base.length >= 3 && "aeou".includes(base.at(-2)) && !vowels.includes(base.at(-3))) {
-        candidates.push(base.slice(0, -2) + base.at(-2) + "s");
-      }
-    }
-
-    if (base.includes("ë")) {
-      const clean = base.replace(/ë/g, "e");
-      candidates.push(clean);
-      if (clean.endsWith("iel")) candidates.push(clean.slice(0, -3) + "ieel");
+  // 2. Diminutives (-etjes, -pjes, -tjes, -jes, -etje, -pje, -tje, -je)
+  for (const dim of ["etjes", "pjes", "tjes", "jes", "etje", "pje", "tje", "je"]) {
+    if (lower.endsWith(dim) && lower.length - dim.length >= 3) {
+      const stem = lower.slice(0, -dim.length);
+      candidates.push(...expandStemCandidates(stem, vowels));
     }
   }
 
+  // 3. Regular & separable past participles (gemaakte -> maken, aangekondigde -> aankondigen)
+  const addParticipleInfinitives = stem => {
+    for (const s of expandStemCandidates(stem, vowels)) {
+      candidates.push(s + "en");
+    }
+  };
+  for (const suf of ["de", "te", "d", "t"]) {
+    if (!lower.endsWith(suf) || lower.length - suf.length < 5) continue;
+    const body = lower.slice(0, -suf.length);
+    if (body.startsWith("ge") && body.length >= 5) {
+      addParticipleInfinitives(body.slice(2));
+    } else {
+      for (const part of SEPARABLE_PARTICLES) {
+        if (body.startsWith(part + "ge") && body.length - part.length - 2 >= 3) {
+          const inner = body.slice(part.length + 2);
+          for (const s of expandStemCandidates(inner, vowels)) {
+            candidates.push(part + s + "en");
+          }
+        }
+      }
+    }
+  }
+
+  // 4. Adjective/comparative/superlative/plural inflections (-ere, -ste, -er, -st, -en, -e, -s)
+  for (const suf of ["ere", "ste", "er", "st", "en", "e", "s"]) {
+    if (!lower.endsWith(suf) || lower.length - suf.length < 3) continue;
+    const base = lower.slice(0, -suf.length);
+    candidates.push(...expandStemCandidates(base, vowels));
+    if (suf === "en" && base.endsWith("ë")) {
+      candidates.push(base.slice(0, -1) + "e");
+    }
+  }
+
+  const seen = new Set([lower]);
   for (const cand of candidates) {
-    if (cand === lower) continue;
+    if (seen.has(cand)) continue;
+    seen.add(cand);
     const hit = resolveEntry(dictionary, cand);
     if (hit && hit.d) return hit;
   }
@@ -209,31 +267,9 @@ function resolveCompoundRight(dictionary, rawPart) {
   const direct = resolveEntry(dictionary, rawPart);
   if (direct && direct.d) return direct;
 
-  const lower = rawPart.toLowerCase();
-  const candidates = [];
-  if (lower.endsWith("ën") && lower.length >= 5) {
-    candidates.push(lower.slice(0, -2) + "e");
-  }
-  if (lower.endsWith("s") && lower.length >= 4) {
-    candidates.push(lower.slice(0, -1));
-  }
-  if (lower.endsWith("en") && lower.length >= 5) {
-    const stem = lower.slice(0, -2);
-    candidates.push(stem);
-    if (stem.length >= 3 && stem.at(-1) === stem.at(-2)) {
-      candidates.push(stem.slice(0, -1));
-    }
-    if (stem.endsWith("v")) candidates.push(stem.slice(0, -1) + "f");
-    if (stem.endsWith("z")) candidates.push(stem.slice(0, -1) + "s");
-  }
-  if (lower.endsWith("e") && lower.length >= 4) {
-    candidates.push(lower.slice(0, -1));
-  }
+  const inflected = resolveInflectedUi(dictionary, rawPart);
+  if (inflected && inflected.d) return inflected;
 
-  for (const cand of candidates) {
-    const hit = resolveEntry(dictionary, cand);
-    if (hit && hit.d) return hit;
-  }
   return null;
 }
 
@@ -508,8 +544,12 @@ export function classifyResolvedEntry(resolved, rawSegment, dictionary, modelMet
     let definition = resolved.d;
 
     if (!definition) {
-      const comp = splitCompound(dictionary, rawSegment);
-      definition = comp ? comp.d : "NT2Lex vocabulary (no English gloss available)";
+      const inflected = resolveInflectedUi(dictionary, rawSegment);
+      const comp = !inflected ? splitCompound(dictionary, rawSegment) : null;
+      definition =
+        inflected?.d ||
+        comp?.d ||
+        "NT2Lex vocabulary (no English gloss available)";
     }
 
     return {
@@ -551,6 +591,7 @@ export function classifyResolvedEntry(resolved, rawSegment, dictionary, modelMet
 }
 
 export function classifyVocabToken(segment, dictionary, modelMeta) {
-  const resolved = resolveEntry(dictionary, segment) || resolveInflectedUi(dictionary, segment);
+  const direct = resolveEntry(dictionary, segment);
+  const resolved = direct && direct.d ? direct : resolveInflectedUi(dictionary, segment) || direct;
   return classifyResolvedEntry(resolved, segment, dictionary, modelMeta);
 }
