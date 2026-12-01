@@ -1,28 +1,12 @@
-import {
-  WORD_RE,
-  CLAUSE_SPLIT_RE,
-  LONG_TEXT_WORD_LIMIT,
-  applyThresholds,
-  getBorderlineNote,
-  scoreToBarPercent,
-  splitSentences,
-  extractFeaturesFromSentences,
-  buildChunks,
-  findSeparableMatches,
-  resolveEntry,
-  resolveInflectedUi,
-  splitCompound,
-  classifyResolvedEntry,
-  classifyVocabToken
-} from "./features.js?v=1.5.1";
+import { WORD_RE } from "./features.js?v=1.6.0";
 
-let session = null;
-let dictionary = null;
 let modelMeta = null;
 let lastVocabItems = [];
 let activeWordEl = null;
 let pdfjsPromise = null;
 let mammothPromise = null;
+let workerReqId = 0;
+const pendingWorkerCalls = new Map();
 
 const PDFJS_URL = "https://cdn.jsdelivr.net/npm/pdfjs-dist@4.10.38/build/pdf.min.mjs";
 const PDFJS_WORKER_URL = "https://cdn.jsdelivr.net/npm/pdfjs-dist@4.10.38/build/pdf.worker.min.mjs";
@@ -81,39 +65,32 @@ wordPopupEl.setAttribute("role", "status");
 wordPopupEl.hidden = true;
 document.body.appendChild(wordPopupEl);
 
-async function init() {
-  try {
-    const metaResp = await fetch("./model_meta.json", { cache: "no-store" });
-    if (!metaResp.ok) throw new Error(`model_meta.json HTTP ${metaResp.status}`);
-    modelMeta = await metaResp.json();
+const worker = new Worker("./worker.js?v=1.6.0", { type: "module" });
 
-    const v = encodeURIComponent(modelMeta.version || "1");
-    const [modelResp, dictResp] = await Promise.all([
-      fetch(`./leesniveau_model.onnx?v=${v}`),
-      fetch(`./dictionary.json?v=${v}`)
-    ]);
+worker.addEventListener("message", event => {
+  const { id, ok, data, error } = event.data || {};
+  const pending = pendingWorkerCalls.get(id);
+  if (!pending) return;
+  pendingWorkerCalls.delete(id);
+  if (ok) pending.resolve(data);
+  else pending.reject(new Error(error || "Worker error"));
+});
 
-    if (!modelResp.ok) throw new Error(`leesniveau_model.onnx HTTP ${modelResp.status}`);
-    if (!dictResp.ok) throw new Error(`dictionary.json HTTP ${dictResp.status}`);
+worker.addEventListener("error", err => {
+  statusEl.textContent = `Worker error: ${err.message}`;
+  console.error(err);
+});
 
-    const [modelBuffer, dictJson] = await Promise.all([
-      modelResp.arrayBuffer(),
-      dictResp.json()
-    ]);
-
-    session = await ort.InferenceSession.create(modelBuffer);
-    dictionary = dictJson;
-
-    statusEl.textContent = `Ready (model v${modelMeta.version}). Paste Dutch text or drop a file below.`;
-    gradeBtn.disabled = false;
-  } catch (err) {
-    statusEl.textContent = `Error loading assets: ${err.message}`;
-    console.error(err);
-  }
+function callWorker(type, payload = {}) {
+  return new Promise((resolve, reject) => {
+    const id = ++workerReqId;
+    pendingWorkerCalls.set(id, { resolve, reject });
+    worker.postMessage({ id, type, payload });
+  });
 }
 
 function escapeHtml(str) {
-  return str
+  return String(str)
     .replace(/&/g, "&amp;")
     .replace(/</g, "&lt;")
     .replace(/>/g, "&gt;")
@@ -149,64 +126,8 @@ function positionWordPopup(clientX, clientY) {
   wordPopupEl.style.top = `${Math.round(top)}px`;
 }
 
-function getWordLookupInfo(segment, sepLemma) {
-  const nt2Labels = modelMeta?.nt2_levels || ["A1", "A2", "B1", "B2", "C1"];
-
-  if (sepLemma && dictionary && Object.prototype.hasOwnProperty.call(dictionary, sepLemma)) {
-    const sepEntry = dictionary[sepLemma];
-    const resolved = {
-      lemma: sepLemma,
-      d: sepEntry?.d || null,
-      z: sepEntry?.z || 0,
-      c: sepEntry?.c !== undefined ? sepEntry.c : null
-    };
-    const lvl = resolved.c !== null ? nt2Labels[resolved.c] : null;
-    return {
-      lemma: resolved.lemma,
-      tag: lvl ? `${lvl} · verb` : "verb",
-      meaning: resolved.d || "No English gloss available"
-    };
-  }
-
-  const resolved =
-    resolveEntry(dictionary, segment) || resolveInflectedUi(dictionary, segment);
-
-  if (resolved && resolved.d) {
-    const lvl = resolved.c !== null ? nt2Labels[resolved.c] : null;
-    const tag = lvl || (resolved.z > 0 ? `Zipf ${Number(resolved.z).toFixed(1)}` : null);
-    return {
-      lemma: resolved.lemma,
-      tag,
-      meaning: resolved.d
-    };
-  }
-
-  const compound = splitCompound(dictionary, segment);
-  if (compound && compound.d) {
-    return {
-      lemma: compound.lemma,
-      tag: "Compound",
-      meaning: compound.d
-    };
-  }
-
-  if (resolved && resolved.c !== null) {
-    return {
-      lemma: resolved.lemma,
-      tag: nt2Labels[resolved.c] || null,
-      meaning: "NT2Lex entry (no English gloss available)"
-    };
-  }
-
-  return {
-    lemma: segment,
-    tag: null,
-    meaning: "Not in dictionary"
-  };
-}
-
-function showWordPopupForSpan(spanEl, clientX, clientY) {
-  if (!spanEl || !dictionary) return;
+async function showWordPopupForSpan(spanEl, clientX, clientY) {
+  if (!spanEl || !modelMeta) return;
 
   if (activeWordEl === spanEl && !wordPopupEl.hidden) {
     hideWordPopup();
@@ -219,7 +140,7 @@ function showWordPopupForSpan(spanEl, clientX, clientY) {
 
   const segment = spanEl.dataset.word || spanEl.textContent || "";
   const sepLemma = spanEl.dataset.sepLemma || "";
-  const info = getWordLookupInfo(segment, sepLemma);
+  const info = await callWorker("lookup", { segment, sepLemma });
 
   const lemmaPart =
     info.lemma.toLowerCase() !== segment.toLowerCase()
@@ -241,110 +162,96 @@ function showWordPopupForSpan(spanEl, clientX, clientY) {
   }
 }
 
-async function predictCEFR(features, logParity = true) {
-  const inputName = session.inputNames[0];
-  const outputName = session.outputNames[0];
-
-  const tensor = new ort.Tensor("float32", Float32Array.from(features), [1, features.length]);
-  const results = await session.run({ [inputName]: tensor });
-
-  const rawScore = Number(results[outputName].data[0]);
-  const labelIndex = applyThresholds(rawScore, modelMeta.thresholds);
-  const label = modelMeta.labels[labelIndex] || "Unknown";
-
-  if (logParity) {
-    const debugTable = Object.fromEntries(
-      modelMeta.features.map((name, i) => [name, Number(features[i].toFixed(4))])
-    );
-    console.log("JS Parity Check:", debugTable, { rawScore: Number(rawScore.toFixed(4)), label });
-  }
-
-  return { label, rawScore };
-}
-
-function renderVocabulary(text) {
-  hideWordPopup();
-  const sentSegmenter = new Intl.Segmenter("nl", { granularity: "sentence" });
-  const wordSegmenter = new Intl.Segmenter("nl", { granularity: "word" });
-  const vocabMap = new Map();
-  let html = "";
-
-  for (const { segment: sentence } of sentSegmenter.segment(text)) {
-    const cleanContext = sentence.replace(/\s+/g, " ").trim();
-
-    // Pre-detect separable verb pairs per clause inside this sentence
-    const sepOverrideQueue = [];
-    for (const clauseStr of sentence.split(CLAUSE_SPLIT_RE)) {
-      const clauseWords = clauseStr.match(WORD_RE) || [];
-      const sepMatches = findSeparableMatches(clauseWords, dictionary);
-      for (let i = 0; i < clauseWords.length; i++) {
-        sepOverrideQueue.push({
-          surface: clauseWords[i],
-          sep: sepMatches.get(i) || null
-        });
-      }
-    }
-    let qIdx = 0;
-
-    for (const { segment, isWordLike } of wordSegmenter.segment(sentence)) {
-      if (!isWordLike) {
-        html += escapeHtml(segment);
-        continue;
-      }
-
-      let sepOverride = null;
-      while (qIdx < sepOverrideQueue.length) {
-        const entry = sepOverrideQueue[qIdx++];
-        if (entry.surface === segment) {
-          sepOverride = entry.sep;
-          break;
-        }
-      }
-
-      const item = sepOverride
-        ? classifyResolvedEntry(sepOverride.resolved, sepOverride.resolved.lemma, dictionary, modelMeta)
-        : classifyVocabToken(segment, dictionary, modelMeta);
-
-      const sepAttr = sepOverride?.resolved?.lemma
-        ? ` data-sep-lemma="${escapeHtml(sepOverride.resolved.lemma)}"`
-        : "";
-
-      if (item) {
-        const tooltip = escapeHtml(`[${item.badge}] ${item.word}: ${item.definition}`);
-        html += `<span class="word-token hl hl-${item.cssKey}" data-word="${escapeHtml(segment)}"${sepAttr} title="${tooltip}">${escapeHtml(segment)}</span>`;
-        if (!vocabMap.has(item.key)) {
-          vocabMap.set(item.key, { ...item, context: cleanContext });
-        }
-      } else {
-        html += `<span class="word-token" data-word="${escapeHtml(segment)}"${sepAttr}>${escapeHtml(segment)}</span>`;
-      }
-    }
-  }
-
-  annotatedTextEl.innerHTML = html;
-
-  const sortedItems = [...vocabMap.values()].sort(
-    (a, b) => b.sortRank - a.sortRank || a.word.localeCompare(b.word, "nl")
-  );
-  lastVocabItems = sortedItems;
-  vocabCountEl.textContent = String(sortedItems.length);
-  exportAnkiBtn.disabled = sortedItems.length === 0;
-  exportCsvBtn.disabled = sortedItems.length === 0;
+function renderVocabList(vocabItems) {
+  lastVocabItems = vocabItems;
+  vocabCountEl.textContent = String(vocabItems.length);
+  exportAnkiBtn.disabled = vocabItems.length === 0;
+  exportCsvBtn.disabled = vocabItems.length === 0;
   vocabListEl.innerHTML = "";
 
-  if (sortedItems.length === 0) {
+  if (vocabItems.length === 0) {
     const li = document.createElement("li");
     li.textContent = "All recognized vocabulary is A1–A2 level.";
     vocabListEl.appendChild(li);
     return;
   }
 
-  for (const item of sortedItems) {
+  for (const item of vocabItems) {
     const li = document.createElement("li");
     li.innerHTML =
       `<span class="badge badge-${item.cssKey}">${escapeHtml(item.badge)}</span> ` +
       `<strong>${escapeHtml(item.word)}</strong>: ${escapeHtml(item.definition)}`;
     vocabListEl.appendChild(li);
+  }
+}
+
+function renderStats(stats) {
+  statsGridEl.innerHTML = `
+    <div class="stat-item">
+      <span class="stat-val">${stats.numWords}</span>
+      <span class="stat-key">Words</span>
+    </div>
+    <div class="stat-item">
+      <span class="stat-val">${stats.avgSentLen.toFixed(1)}</span>
+      <span class="stat-key">Avg Sent Len</span>
+    </div>
+    <div class="stat-item">
+      <span class="stat-val">${stats.a1a2Pct.toFixed(0)}%</span>
+      <span class="stat-key">A1–A2 Vocab</span>
+    </div>
+    <div class="stat-item">
+      <span class="stat-val">${stats.b2PlusPct.toFixed(0)}%</span>
+      <span class="stat-key">B2+ Vocab</span>
+    </div>
+  `;
+  shortWarningEl.hidden = stats.numWords >= 30;
+}
+
+async function runGrade() {
+  try {
+    const text = inputEl.value.trim();
+    if (!text) {
+      resultsEl.hidden = true;
+      statusEl.textContent = "Please paste some Dutch text first.";
+      return;
+    }
+
+    gradeBtn.disabled = true;
+    statusEl.textContent = "Grading in background worker...";
+
+    const res = await callWorker("grade", { text });
+    if (res.emptyWords) {
+      resultsEl.hidden = true;
+      statusEl.textContent = "No Dutch words detected. Please paste text containing letters.";
+      return;
+    }
+
+    if (res.parityDebug) {
+      console.log("JS Parity Check:", res.parityDebug.features, {
+        rawScore: res.parityDebug.rawScore,
+        label: res.parityDebug.label
+      });
+    }
+
+    hideWordPopup();
+    cefrBadgeEl.textContent = res.label;
+    const chunkNote = res.chunkCount > 1 ? ` · avg of ${res.chunkCount} sections` : "";
+    scoreTextEl.textContent = `raw score: ${res.rawScore.toFixed(2)} / 5.00${chunkNote}${res.borderlineNote}`;
+
+    scaleMarkerEl.style.left = `${res.markerPercent}%`;
+    scaleMarkerEl.hidden = false;
+
+    renderStats(res.stats);
+    langWarningEl.hidden = res.stats.numWords < 5 || res.stats.dictCoverage >= 0.55;
+    annotatedTextEl.innerHTML = res.annotatedHtml;
+    renderVocabList(res.vocabItems);
+    resultsEl.hidden = false;
+    statusEl.textContent = `Ready (model v${modelMeta.version}).`;
+  } catch (err) {
+    statusEl.textContent = `Prediction error: ${err.message}`;
+    console.error(err);
+  } finally {
+    if (modelMeta) gradeBtn.disabled = false;
   }
 }
 
@@ -540,102 +447,13 @@ async function handleFile(file) {
       await runGrade();
       statusEl.textContent = `Loaded ${file.name} locally (model v${modelMeta.version}).`;
     } else {
-      statusEl.textContent = `Loaded ${file.name}. Waiting for model to finish loading...`;
+      statusEl.textContent = `Loaded ${file.name}. Waiting for worker to finish loading...`;
     }
   } catch (err) {
     statusEl.textContent = `File error: ${err.message}`;
     console.error(err);
   } finally {
     fileInputEl.value = "";
-  }
-}
-
-function renderStats(stats) {
-  statsGridEl.innerHTML = `
-    <div class="stat-item">
-      <span class="stat-val">${stats.numWords}</span>
-      <span class="stat-key">Words</span>
-    </div>
-    <div class="stat-item">
-      <span class="stat-val">${stats.avgSentLen.toFixed(1)}</span>
-      <span class="stat-key">Avg Sent Len</span>
-    </div>
-    <div class="stat-item">
-      <span class="stat-val">${stats.a1a2Pct.toFixed(0)}%</span>
-      <span class="stat-key">A1–A2 Vocab</span>
-    </div>
-    <div class="stat-item">
-      <span class="stat-val">${stats.b2PlusPct.toFixed(0)}%</span>
-      <span class="stat-key">B2+ Vocab</span>
-    </div>
-  `;
-  shortWarningEl.hidden = stats.numWords >= 30;
-}
-
-async function runGrade() {
-  try {
-    const text = inputEl.value.trim();
-    if (!text) {
-      resultsEl.hidden = true;
-      statusEl.textContent = "Please paste some Dutch text first.";
-      return;
-    }
-
-    const sentWordLists = splitSentences(text);
-    const fullDoc = extractFeaturesFromSentences(sentWordLists, dictionary, modelMeta);
-    if (!fullDoc) {
-      resultsEl.hidden = true;
-      statusEl.textContent = "No Dutch words detected. Please paste text containing letters.";
-      return;
-    }
-
-    let rawScore;
-    let label;
-    let chunkCount = 1;
-
-    if (fullDoc.stats.numWords > LONG_TEXT_WORD_LIMIT) {
-      const chunks = buildChunks(sentWordLists);
-      chunkCount = chunks.length;
-      let weightedSum = 0;
-      let totalWeight = 0;
-
-      for (const ch of chunks) {
-        const chExtracted = extractFeaturesFromSentences(ch.sents, dictionary, modelMeta);
-        const res = await predictCEFR(chExtracted.features, false);
-        weightedSum += res.rawScore * ch.words;
-        totalWeight += ch.words;
-      }
-
-      rawScore = weightedSum / totalWeight;
-      const labelIdx = applyThresholds(rawScore, modelMeta.thresholds);
-      label = modelMeta.labels[labelIdx] || "Unknown";
-      console.log(`Chunked Inference (${chunkCount} sections):`, {
-        rawScore: Number(rawScore.toFixed(4)),
-        label,
-        dictCoverage: Number(fullDoc.stats.dictCoverage.toFixed(3))
-      });
-    } else {
-      const res = await predictCEFR(fullDoc.features, true);
-      rawScore = res.rawScore;
-      label = res.label;
-    }
-
-    cefrBadgeEl.textContent = label;
-    const chunkNote = chunkCount > 1 ? ` · avg of ${chunkCount} sections` : "";
-    const borderlineNote = getBorderlineNote(rawScore, modelMeta.thresholds, modelMeta.labels);
-    scoreTextEl.textContent = `raw score: ${rawScore.toFixed(2)} / 5.00${chunkNote}${borderlineNote}`;
-
-    scaleMarkerEl.style.left = `${scoreToBarPercent(rawScore, modelMeta.thresholds)}%`;
-    scaleMarkerEl.hidden = false;
-
-    renderStats(fullDoc.stats);
-    langWarningEl.hidden = fullDoc.stats.numWords < 5 || fullDoc.stats.dictCoverage >= 0.55;
-    renderVocabulary(text);
-    resultsEl.hidden = false;
-    statusEl.textContent = `Ready (model v${modelMeta.version}).`;
-  } catch (err) {
-    statusEl.textContent = `Prediction error: ${err.message}`;
-    console.error(err);
   }
 }
 
@@ -696,5 +514,23 @@ document.querySelectorAll(".sample-btn").forEach(btn => {
     if (!gradeBtn.disabled) runGrade();
   });
 });
+
+async function init() {
+  if ("serviceWorker" in navigator) {
+    navigator.serviceWorker.register("./sw.js?v=1.6.0").catch(err => {
+      console.warn("Service worker registration failed:", err);
+    });
+  }
+
+  try {
+    const { modelMeta: meta } = await callWorker("init");
+    modelMeta = meta;
+    statusEl.textContent = `Ready (model v${modelMeta.version}). Paste Dutch text or drop a file below.`;
+    gradeBtn.disabled = false;
+  } catch (err) {
+    statusEl.textContent = `Error loading assets: ${err.message}`;
+    console.error(err);
+  }
+}
 
 init();
