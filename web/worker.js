@@ -6,6 +6,7 @@ import {
   findSeparableMatches,
   resolveEntry,
   resolveInflectedUi,
+  splitCompound,
   applyThresholds,
   getBorderlineNote,
   scoreToBarPercent,
@@ -54,13 +55,9 @@ const EXPLAIN_SPECS = [
   {
     key: "nt2_mean_first",
     idx: 8,
-    label: "Mean NT2Lex word level",
+    label: "Mean NT2Lex word level (0=A1 .. 4=C1)",
     higherIsHarder: true,
-    fmt: v => {
-      const idx = Math.max(0, Math.min(4, Math.round(v)));
-      const lvls = ["A1", "A2", "B1", "B2", "C1"];
-      return `${v.toFixed(2)} (~${lvls[idx]})`;
-    }
+    fmt: v => v.toFixed(2)
   }
 ];
 
@@ -100,9 +97,10 @@ function renderAnnotatedText(rawText) {
       ptr++;
     }
 
-    const vocabInfo = sep
-      ? classifyResolvedEntry(sep.resolved, token, dictionary, modelMeta)
-      : classifyResolvedEntry(resolveEntry(dictionary, token), token, dictionary, modelMeta);
+    const resolved = sep
+      ? sep.resolved
+      : resolveEntry(dictionary, token) || resolveInflectedUi(dictionary, token);
+    const vocabInfo = classifyResolvedEntry(resolved, token, dictionary, modelMeta);
 
     if (vocabInfo) {
       if (!vocabMap.has(vocabInfo.key)) {
@@ -170,12 +168,24 @@ function getWordLookupInfo(rawWord, sepLemma = null) {
     };
   }
 
-  const resolved = resolveEntry(dictionary, rawWord) || resolveInflectedUi(dictionary, rawWord);
+  const resolved =
+    resolveEntry(dictionary, rawWord) ||
+    resolveInflectedUi(dictionary, rawWord) ||
+    splitCompound(dictionary, rawWord);
+
   if (!resolved) {
     return {
       lemma: rawWord.toLowerCase(),
       tag: "Unlisted / OOV",
       meaning: "Not found in Wiktionary or NT2Lex"
+    };
+  }
+
+  if (resolved.isCompound) {
+    return {
+      lemma: resolved.lemma,
+      tag: `Compound · min Zipf ${resolved.z}`,
+      meaning: resolved.d
     };
   }
 
@@ -185,10 +195,15 @@ function getWordLookupInfo(rawWord, sepLemma = null) {
   if (resolved.z > 0) tagParts.push(`Zipf ${resolved.z}`);
   if (!tagParts.length) tagParts.push("Lexical entry");
 
+  const meaning =
+    resolved.d ||
+    splitCompound(dictionary, rawWord)?.d ||
+    "NT2Lex vocabulary (no English gloss available)";
+
   return {
     lemma: resolved.lemma,
     tag: tagParts.join(" · "),
-    meaning: resolved.d || "No English gloss available"
+    meaning
   };
 }
 
