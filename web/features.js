@@ -205,7 +205,39 @@ export function resolveInflectedUi(dictionary, rawWord) {
   return null;
 }
 
-// Split unlisted Dutch compounds & derivational prefixes (e.g., weekjournaal, heroverweging)
+function resolveCompoundRight(dictionary, rawPart) {
+  const direct = resolveEntry(dictionary, rawPart);
+  if (direct && direct.d) return direct;
+
+  const lower = rawPart.toLowerCase();
+  const candidates = [];
+  if (lower.endsWith("ën") && lower.length >= 5) {
+    candidates.push(lower.slice(0, -2) + "e");
+  }
+  if (lower.endsWith("s") && lower.length >= 4) {
+    candidates.push(lower.slice(0, -1));
+  }
+  if (lower.endsWith("en") && lower.length >= 5) {
+    const stem = lower.slice(0, -2);
+    candidates.push(stem);
+    if (stem.length >= 3 && stem.at(-1) === stem.at(-2)) {
+      candidates.push(stem.slice(0, -1));
+    }
+    if (stem.endsWith("v")) candidates.push(stem.slice(0, -1) + "f");
+    if (stem.endsWith("z")) candidates.push(stem.slice(0, -1) + "s");
+  }
+  if (lower.endsWith("e") && lower.length >= 4) {
+    candidates.push(lower.slice(0, -1));
+  }
+
+  for (const cand of candidates) {
+    const hit = resolveEntry(dictionary, cand);
+    if (hit && hit.d) return hit;
+  }
+  return null;
+}
+
+// Split unlisted Dutch compounds & derivational prefixes (e.g., weekjournaal, woningcorporaties)
 export function splitCompound(dictionary, rawWord) {
   if (rawWord.length < 6 || /^[A-Z0-9]+$/.test(rawWord)) return null;
 
@@ -217,7 +249,7 @@ export function splitCompound(dictionary, rawWord) {
   ];
   for (const [pref, gloss] of prefixes) {
     if (lower.startsWith(pref) && lower.length - pref.length >= 4) {
-      const stem = resolveEntry(dictionary, lower.slice(pref.length));
+      const stem = resolveCompoundRight(dictionary, lower.slice(pref.length));
       if (stem && stem.d && stem.z >= 2.5) {
         return {
           lemma: lower,
@@ -242,7 +274,7 @@ export function splitCompound(dictionary, rawWord) {
       const rightRaw = lower.slice(i + linker.length);
       if (rightRaw.length < 3) continue;
 
-      const rightRes = resolveEntry(dictionary, rightRaw);
+      const rightRes = resolveCompoundRight(dictionary, rightRaw);
       if (!rightRes || !rightRes.d || rightRes.z < 2.5) continue;
 
       const score = leftRes.z + rightRes.z + (linker === "" ? 0.2 : 0);

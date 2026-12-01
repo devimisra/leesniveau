@@ -33,9 +33,16 @@ def parse_num(val):
         return 0.0
 
 
+POS_PRIORITY = {"noun": 0, "adj": 1, "adv": 2, "verb": 3}
+
+
 def clean_gloss(raw: str) -> str:
-    text = re.sub(r"\s+", " ", raw).strip().rstrip(".:")
-    return text
+    text = re.sub(r"\s+", " ", raw).strip()
+    # Strip trailing parenthetical elaboration if a clear gloss precedes it
+    trimmed = re.sub(r"\s*\([^()]*\)\s*$", "", text).strip()
+    if len(trimmed) >= 3:
+        text = trimmed
+    return text.rstrip(".:;")
 
 
 def is_redundant_gloss(candidate: str, existing: list[str]) -> bool:
@@ -66,7 +73,7 @@ def format_gloss_list(glosses: list[str]) -> str:
 
 
 print("1. Pass 1: Reading Wiktionary entries...")
-raw_defs: dict[str, list[str]] = {}
+raw_defs: dict[str, list[tuple[int, str]]] = {}
 lemma_links: dict[str, list[str]] = {}
 
 with open(WIKT_PATH, "r", encoding="utf-8") as f:
@@ -97,13 +104,16 @@ with open(WIKT_PATH, "r", encoding="utf-8") as f:
                 if not cleaned:
                     continue
                 bucket = raw_defs.setdefault(word, [])
-                if len(bucket) < MAX_GLOSSES + 2 and not is_redundant_gloss(cleaned, bucket):
-                    bucket.append(cleaned)
+                pos_rank = POS_PRIORITY.get(data.get("pos", ""), 4)
+                bucket = raw_defs.setdefault(word, [])
+                existing_texts = [g for _, g in bucket]
+                if len(bucket) < MAX_GLOSSES + 4 and not is_redundant_gloss(cleaned, existing_texts):
+                    bucket.append((pos_rank, cleaned))
 
 base_defs = {
     word: formatted
     for word, g_list in raw_defs.items()
-    if (formatted := format_gloss_list(g_list))
+    if (formatted := format_gloss_list([g for _, g in sorted(g_list, key=lambda x: x[0])]))
 }
 
 print(f"   Found {len(base_defs)} base lemmas and {len(lemma_links)} words with inflection links.")
