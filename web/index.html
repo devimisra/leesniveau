@@ -4,7 +4,7 @@
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
   <title>LeesNiveau — Dutch CEFR Readability Grader</title>
-  <link rel="stylesheet" href="./style.css?v=1.6.1" />
+  <link rel="stylesheet" href="./style.css?v=1.6.2" />
   <script src="https://cdn.jsdelivr.net/npm/onnxruntime-web@1.19.2/dist/ort.min.js"></script>
 </head>
 <body>
@@ -79,6 +79,11 @@
             <div class="stat-label">B2+ Vocab</div>
           </div>
         </div>
+
+        <details id="whyPanel" class="why-panel">
+          <summary>Why this level? (Feature comparison vs. <span id="whyTargetLevel">B1</span>)</summary>
+          <div id="whyList" class="why-list"></div>
+        </details>
       </div>
 
       <div class="panel">
@@ -133,6 +138,6 @@
     <div id="popupDef" class="popup-def"></div>
   </div>
 
-  <script type="module" src="./app.js?v=1.6.1"></script>
+  <script type="module" src="./app.js?v=1.6.2"></script>
 </body>
 </html>

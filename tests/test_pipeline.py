@@ -80,6 +80,14 @@ def test_model_meta_and_onnx_inference():
     assert len(meta["features"]) == 11
     assert meta["labels"] == ["A1", "A2", "B1", "B2", "C1", "C2"]
     assert len(meta["thresholds"]) == 5
+    assert "feature_profiles" in meta
+    assert "feature_importance" in meta
+    assert set(meta["feature_profiles"].keys()) == set(meta["labels"])
+
+    for label, profile in meta["feature_profiles"].items():
+        assert set(profile.keys()) == set(meta["features"]), f"Missing feature keys in {label}"
+        for bounds in profile.values():
+            assert len(bounds) == 3 and bounds[0] <= bounds[1] <= bounds[2]
 
     input_name = sess.get_inputs()[0].name
     sample = np.zeros((1, len(meta["features"])), dtype=np.float32)

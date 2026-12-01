@@ -10,10 +10,59 @@ import {
   getBorderlineNote,
   scoreToBarPercent,
   LONG_TEXT_WORD_LIMIT
-} from "./features.js?v=1.6.1";
+} from "./features.js?v=1.6.2";
 
 let dictionary = null;
 let modelMeta = null;
+
+const EXPLAIN_SPECS = [
+  {
+    key: "avg_sent_len",
+    idx: 0,
+    label: "Sentence length",
+    higherIsHarder: true,
+    fmt: v => `${v.toFixed(1)} words`
+  },
+  {
+    key: "long_word_ratio",
+    idx: 4,
+    label: "Long words (10+ chars)",
+    higherIsHarder: true,
+    fmt: v => `${(v * 100).toFixed(1)}%`
+  },
+  {
+    key: "guiraud_ttr",
+    idx: 5,
+    label: "Lexical diversity (Guiraud)",
+    higherIsHarder: true,
+    fmt: v => v.toFixed(2)
+  },
+  {
+    key: "p10_zipf",
+    idx: 6,
+    label: "10th-percentile Zipf freq",
+    higherIsHarder: false,
+    fmt: v => v.toFixed(2)
+  },
+  {
+    key: "rare_word_ratio",
+    idx: 7,
+    label: "Low-frequency words (Zipf < 4)",
+    higherIsHarder: true,
+    fmt: v => `${(v * 100).toFixed(1)}%`
+  },
+  {
+    key: "nt2_mean_first",
+    idx: 8,
+    label: "Mean NT2Lex word level",
+    higherIsHarder: true,
+    fmt: v => {
+      const idx = Math.max(0, Math.min(4, Math.round(v)));
+      const lvls = ["A1", "A2", "B1", "B2", "C1"];
+      return `${v.toFixed(2)} (~${lvls[idx]})`;
+    }
+  }
+];
 
 function escapeHtml(str) {
   return String(str)
@@ -26,23 +75,34 @@ function escapeHtml(str) {
 
 function renderAnnotatedText(rawText) {
   const sentClauseLists = splitSentences(rawText);
-  const sentMatches = sentClauseLists.map(clauses =>
-    clauses.map(clauseWords => findSeparableMatches(clauseWords, dictionary))
-  );
+  const flatClauseWords = [];
+
+  for (const clauses of sentClauseLists) {
+    for (const clauseWords of clauses) {
+      const sepMap = findSeparableMatches(clauseWords, dictionary);
+      for (let i = 0; i < clauseWords.length; i++) {
+        flatClauseWords.push({
+          word: clauseWords[i],
+          sep: sepMap.get(i) || null
+        });
+      }
+    }
+  }
 
   const vocabMap = new Map();
-  let matchCursor = 0;
+  let ptr = 0;
 
-  const html = rawText.replace(/[A-Za-zÀ-ÖØ-öø-ÿ]+(?:['-][A-Za-zÀ-ÖØ-öø-ÿ]+)*/g, token => {
-    const m = sentMatches[matchCursor.sent]?.[matchCursor.clause]?.get(matchCursor.word);
-    matchCursor = advanceCursor(sentMatches, matchCursor);
-
-    let vocabInfo = null;
-    if (m) {
-      vocabInfo = classifyResolvedEntry(m.resolved, token, dictionary, modelMeta);
-    } else {
-      vocabInfo = classifyResolvedEntry(resolveEntry(dictionary, token), token, dictionary, modelMeta);
+  const html = rawText.replace(/[A-Za-zÀ-ÖØ-öø-ÿ]+(?:['’'-][A-Za-zÀ-ÖØ-öø-ÿ]+)*/g, token => {
+    const normToken = token.replace(/’/g, "'");
+    let sep = null;
+    if (ptr < flatClauseWords.length && flatClauseWords[ptr].word === normToken) {
+      sep = flatClauseWords[ptr].sep;
+      ptr++;
     }
+
+    const vocabInfo = sep
+      ? classifyResolvedEntry(sep.resolved, token, dictionary, modelMeta)
+      : classifyResolvedEntry(resolveEntry(dictionary, token), token, dictionary, modelMeta);
 
     if (vocabInfo) {
       if (!vocabMap.has(vocabInfo.key)) {
@@ -57,27 +117,41 @@ function renderAnnotatedText(rawText) {
   return { annotatedHtml: html, vocabItems };
 }
 
-function advanceCursor(sentMatches, cursor) {
-  if (!cursor) {
-    for (let s = 0; s < sentMatches.length; s++) {
-      for (let c = 0; c < sentMatches[s].length; c++) {
-        return { sent: s, clause: c, word: 0 };
-      }
+function buildWhyThisLevel(features, predLabel) {
+  const profile = modelMeta?.feature_profiles?.[predLabel];
+  if (!profile || !Array.isArray(features)) return [];
+
+  const importances = modelMeta?.feature_importance || {};
+
+  return EXPLAIN_SPECS.map(spec => {
+    const val = features[spec.idx];
+    const bounds = profile[spec.key];
+    if (!bounds) return null;
+    const [p25, p50, p75] = bounds;
+
+    let status = "typical";
+    let statusLabel = `Typical for ${predLabel}`;
+    if (val < p25) {
+      status = spec.higherIsHarder ? "easier" : "harder";
+      statusLabel = spec.higherIsHarder ? `Below ${predLabel} range` : `Rarer than typical ${predLabel}`;
+    } else if (val > p75) {
+      status = spec.higherIsHarder ? "harder" : "easier";
+      statusLabel = spec.higherIsHarder ? `Above ${predLabel} range` : `More common than typical ${predLabel}`;
     }
-    return { sent: 0, clause: 0, word: 0 };
-  }
-  let { sent, clause, word } = cursor;
-  word++;
-  const curClauseLen = sentMatches[sent]?.[clause]?.size ?? 0;
-  if (word >= curClauseLen) {
-    word = 0;
-    clause++;
-    if (clause >= (sentMatches[sent]?.length ?? 0)) {
-      clause = 0;
-      sent++;
-    }
-  }
-  return { sent, clause, word };
+
+    return {
+      key: spec.key,
+      label: spec.label,
+      valueText: spec.fmt(val),
+      medianText: spec.fmt(p50),
+      rangeText: `${spec.fmt(p25)} – ${spec.fmt(p75)}`,
+      status,
+      statusLabel,
+      importance: importances[spec.key] ?? 0
+    };
+  })
+    .filter(Boolean)
+    .sort((a, b) => b.importance - a.importance);
 }
 
 function getWordLookupInfo(rawWord, sepLemma = null) {
@@ -163,6 +237,7 @@ self.onmessage = event => {
     const borderlineNote = getBorderlineNote(finalScore, thresholds, labels);
     const markerPercent = scoreToBarPercent(finalScore, thresholds);
     const { annotatedHtml, vocabItems } = renderAnnotatedText(text);
+    const whyDrivers = buildWhyThisLevel(overallExtraction.features, predLabel);
 
     self.postMessage({
       type: "ANALYZE_RESULT",
@@ -175,7 +250,8 @@ self.onmessage = event => {
         stats: overallExtraction.stats,
         chunkSummary,
         annotatedHtml,
-        vocabItems
+        vocabItems,
+        whyDrivers
       }
     });
     return;

@@ -4,9 +4,9 @@ import {
   buildChunks,
   findSeparableMatches,
   LONG_TEXT_WORD_LIMIT
-} from "./features.js?v=1.6.1";
+} from "./features.js?v=1.6.2";
 
-const APP_VERSION = "1.6.1";
+const APP_VERSION = "1.6.2";
 const SAMPLE_TEXTS = {
   a2: (
     "Het NOS Journaal in Makkelijke Taal heeft minder onderwerpen dan de andere journaals. "
@@ -41,6 +41,8 @@ const wordCountEl = document.getElementById("wordCount");
 const avgSentLenEl = document.getElementById("avgSentLen");
 const a1a2PctEl = document.getElementById("a1a2Pct");
 const b2PlusPctEl = document.getElementById("b2PlusPct");
+const whyTargetLevelEl = document.getElementById("whyTargetLevel");
+const whyListEl = document.getElementById("whyList");
 const annotatedTextEl = document.getElementById("annotatedText");
 const vocabListEl = document.getElementById("vocabList");
 const vocabCountEl = document.getElementById("vocabCount");
@@ -80,7 +82,7 @@ function callWorker(type, payload) {
 }
 
 function initWorker() {
-  worker = new Worker("./worker.js?v=1.6.1", { type: "module" });
+  worker = new Worker("./worker.js?v=1.6.2", { type: "module" });
   worker.onmessage = event => {
     const { type, id, payload, error } = event.data;
     if (type === "INIT_DONE") {
@@ -97,6 +99,30 @@ function initWorker() {
     if (error) pending.reject(new Error(error));
     else pending.resolve(payload);
   };
+}
+
+function renderWhyDrivers(predLabel, drivers) {
+  if (!whyListEl || !whyTargetLevelEl) return;
+  whyTargetLevelEl.textContent = predLabel;
+  whyListEl.innerHTML = "";
+
+  if (!drivers || drivers.length === 0) return;
+
+  for (const d of drivers) {
+    const row = document.createElement("div");
+    row.className = "why-row";
+    row.innerHTML = `
+      <div class="why-main">
+        <span class="why-label">${escapeHtml(d.label)}</span>
+        <span class="why-val">${escapeHtml(d.valueText)}</span>
+      </div>
+      <div class="why-sub">
+        <span>${escapeHtml(predLabel)} median: ${escapeHtml(d.medianText)} (IQR ${escapeHtml(d.rangeText)})</span>
+        <span class="why-pill why-${escapeHtml(d.status)}">${escapeHtml(d.statusLabel)}</span>
+      </div>
+    `;
+    whyListEl.appendChild(row);
+  }
 }
 
 function applyVocabFilter() {
@@ -212,6 +238,7 @@ async function runGrade() {
     a1a2PctEl.textContent = `${Math.round(res.stats.a1a2Pct)}%`;
     b2PlusPctEl.textContent = `${Math.round(res.stats.b2PlusPct)}%`;
 
+    renderWhyDrivers(res.predLabel, res.whyDrivers);
     annotatedTextEl.innerHTML = res.annotatedHtml;
     renderVocabList(res.vocabItems);
     applyVocabFilter();
@@ -295,6 +322,7 @@ clearBtn.addEventListener("click", () => {
   textInputEl.value = "";
   resultsSectionEl.hidden = true;
   popupEl.hidden = true;
+  if (whyListEl) whyListEl.innerHTML = "";
   activeVocabFilter = "all";
   lastVocabItems = [];
   renderVocabList([]);
@@ -366,7 +394,7 @@ dropZoneEl?.addEventListener("drop", e => {
 
 if ("serviceWorker" in navigator) {
   window.addEventListener("load", () => {
-    navigator.serviceWorker.register("./sw.js?v=1.6.1").catch(() => {});
+    navigator.serviceWorker.register("./sw.js?v=1.6.2").catch(() => {});
   });
 }
 
@@ -374,9 +402,9 @@ if ("serviceWorker" in navigator) {
   try {
     initWorker();
     const [metaResp, dictResp, session] = await Promise.all([
-      fetch("./model_meta.json?v=1.6.1").then(r => r.json()),
-      fetch("./dictionary.json?v=1.6.1").then(r => r.json()),
-      ort.InferenceSession.create("./leesniveau_model.onnx?v=1.6.1", {
+      fetch("./model_meta.json?v=1.6.2").then(r => r.json()),
+      fetch("./dictionary.json?v=1.6.2").then(r => r.json()),
+      ort.InferenceSession.create("./leesniveau_model.onnx?v=1.6.2", {
         executionProviders: ["wasm"]
       })
     ]);

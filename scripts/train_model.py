@@ -19,7 +19,7 @@ DICT_PATH = "../web/dictionary.json"
 ONNX_OUT = "../web/leesniveau_model.onnx"
 META_OUT = "../web/model_meta.json"
 
-MODEL_VERSION = "1.5.1"
+MODEL_VERSION = "1.5.2"
 CEFR_ORDER = ["A1", "A2", "B1", "B2", "C1", "C2"]
 NT2_LEVELS = ["A1", "A2", "B1", "B2", "C1"]
 CEFR_MAP = {lvl: i for i, lvl in enumerate(CEFR_ORDER)}
@@ -336,6 +336,23 @@ onnx_model = onnxmltools.convert_xgboost(final_model, initial_types=initial_type
 with open(ONNX_OUT, "wb") as f:
     f.write(onnx_model.SerializeToString())
 
+feature_profiles = {}
+for idx, label in enumerate(CEFR_ORDER):
+    cls_rows = X[y == idx]
+    if len(cls_rows) == 0:
+        continue
+    p25, p50, p75 = np.percentile(cls_rows, [25, 50, 75], axis=0)
+    feature_profiles[label] = {
+        fname: [round(float(p25[j]), 3), round(float(p50[j]), 3), round(float(p75[j]), 3)]
+        for j, fname in enumerate(FEATURES)
+    }
+
+importances = final_model.feature_importances_
+feature_importance = {
+    fname: round(float(importances[j]), 4)
+    for j, fname in enumerate(FEATURES)
+}
+
 meta = {
     "version": MODEL_VERSION,
     "model_type": "regressor",
@@ -344,7 +361,10 @@ meta = {
     "nt2_levels": NT2_LEVELS,
     "thresholds": final_thresholds,
     "rare_zipf_threshold": RARE_ZIPF_THRESHOLD,
+    "feature_profiles": feature_profiles,
+    "feature_importance": feature_importance,
 }
+
 with open(META_OUT, "w", encoding="utf-8") as f:
     json.dump(meta, f, indent=2)
 
