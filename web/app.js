@@ -23,6 +23,14 @@ const SAMPLE_TEXTS = {
     "marktintegratie als waarborg voor welvaart, verschuift de nadruk thans naar strategische autonomie en weerbaarheid."
 };
 
+const ALL_FILTER_LABELS = {
+  0: "All (A1+)",
+  1: "i + 1 (A2+)",
+  2: "i + 1 (B1+)",
+  3: "i + 1 (B2+)",
+  4: "i + 1 (C1+)"
+};
+
 const statusEl = document.getElementById("status");
 const textInputEl = document.getElementById("textInput");
 const gradeBtn = document.getElementById("gradeBtn");
@@ -165,7 +173,14 @@ function getVisibleVocabItems(vocabItems) {
 }
 
 function applyVocabFilter() {
+  if (learnerLevelSelectEl) {
+    minCefrRank = Number(learnerLevelSelectEl.value);
+  }
+
   document.querySelectorAll("#vocabFilterBar .filter-btn").forEach(btn => {
+    if (btn.dataset.filter === "all") {
+      btn.textContent = ALL_FILTER_LABELS[minCefrRank] || "All (i + 1)";
+    }
     btn.classList.toggle("active", btn.dataset.filter === activeVocabFilter);
   });
 
