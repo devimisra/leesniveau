@@ -29,7 +29,7 @@ META_PATH = "../web/model_meta.json"
 LOG_DIR = "../logs"
 os.makedirs(LOG_DIR, exist_ok=True)
 
-MODEL_VERSION = "1.6.1"
+MODEL_VERSION = "1.6.2"
 CEFR_ORDER = ["A1", "A2", "B1", "B2", "C1", "C2"]
 CEFR_MAP = {lvl: i for i, lvl in enumerate(CEFR_ORDER)}
 

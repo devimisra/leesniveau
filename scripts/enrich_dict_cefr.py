@@ -90,12 +90,7 @@ def infer_cefr(word: str, nt2_map: dict[str, int]) -> tuple[int | None, str]:
     return None, ""
 
 
-def main():
-    print(f"Loading {DICT_PATH}...")
-    with open(DICT_PATH, "r", encoding="utf-8") as f:
-        dictionary = json.load(f)
-
-    # Snapshot direct NT2Lex grades so inference does not chain across inferred entries
+def enrich_dictionary(dictionary: dict) -> tuple[int, int]:
     nt2_map = {
         word: entry[2]
         for word, entry in dictionary.items()
@@ -107,7 +102,6 @@ def main():
         entry = dictionary[word]
         if not isinstance(entry, list) or entry[0] == "=" or entry[2] is not None:
             continue
-        # Only infer levels for entries that have a Wiktionary gloss
         if not entry[0]:
             continue
         inferred_c, _ = infer_cefr(word, nt2_map)
@@ -115,7 +109,6 @@ def main():
             entry[2] = inferred_c
             upgraded += 1
 
-    # Sync inflection pointers ["=", base_word, ptr_c] whose base lemma gained a CEFR level
     ptr_updated = 0
     for word, entry in dictionary.items():
         if isinstance(entry, list) and entry[0] == "=":
@@ -123,6 +116,16 @@ def main():
             if isinstance(base, list) and base[0] != "=" and base[2] is not None and entry[2] is None:
                 entry[2] = base[2]
                 ptr_updated += 1
+
+    return upgraded, ptr_updated
+
+
+def main():
+    print(f"Loading {DICT_PATH}...")
+    with open(DICT_PATH, "r", encoding="utf-8") as f:
+        dictionary = json.load(f)
+
+    upgraded, ptr_updated = enrich_dictionary(dictionary)
 
     with open(DICT_PATH, "w", encoding="utf-8") as f:
         json.dump(dictionary, f, ensure_ascii=False, separators=(",", ":"))
