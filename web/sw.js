@@ -1,14 +1,16 @@
-const CACHE_NAME = "leesniveau-v1.6.7";
+const CACHE_NAME = "leesniveau-v1.6.8";
 const CORE_ASSETS = [
   "./",
   "./index.html",
-  "./style.css",
+  "./styles.css",
   "./app.js",
   "./worker.js",
   "./features.js",
+  "./manifest.json",
+  "./icon.svg",
   "./model_meta.json",
-  "./dictionary.json",
-  "./leesniveau_model.onnx"
+  "./leesniveau_model.onnx",
+  "./dictionary.json"
 ];
 
 self.addEventListener("install", event => {

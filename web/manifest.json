@@ -1,12 +1,13 @@
 {
-  "name": "LeesNiveau — Dutch CEFR Readability Grader",
+  "name": "LeesNiveau — Dutch CEFR Readability & Vocabulary Grader",
   "short_name": "LeesNiveau",
-  "description": "Zero-backend Dutch CEFR readability grader (A1–C2) powered by WebAssembly.",
-  "start_url": "./",
+  "description": "100% client-side Dutch CEFR text readability analyzer and i+1 vocabulary helper.",
+  "start_url": "./index.html",
   "scope": "./",
   "display": "standalone",
   "background_color": "#f8fafc",
-  "theme_color": "#2563eb",
+  "theme_color": "#1e3a8a",
+  "lang": "nl",
   "icons": [
     {
       "src": "./icon.svg",
