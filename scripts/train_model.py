@@ -19,7 +19,7 @@ DICT_PATH = "../web/dictionary.json"
 ONNX_OUT = "../web/leesniveau_model.onnx"
 META_OUT = "../web/model_meta.json"
 
-MODEL_VERSION = "1.6.0"
+MODEL_VERSION = "1.6.1"
 CEFR_ORDER = ["A1", "A2", "B1", "B2", "C1", "C2"]
 NT2_LEVELS = ["A1", "A2", "B1", "B2", "C1"]
 CEFR_MAP = {lvl: i for i, lvl in enumerate(CEFR_ORDER)}
@@ -78,11 +78,27 @@ df = df.dropna(subset=["cefr_level", "text"])
 if "category" in df.columns:
     df = df[df["category"] == "reference"]
 
+df["text"] = df["text"].str.strip()
 df["cefr_level"] = df["cefr_level"].str.replace("+", "", regex=False)
 df["target"] = df["cefr_level"].map(CEFR_MAP)
-df = df.dropna(subset=["target"]).reset_index(drop=True)
-y = df["target"].astype(int).values
+df = df.dropna(subset=["target"]).copy()
+df["target"] = df["target"].astype(int)
 
+# Collapse duplicate passages and drop contradictory multi-band labels (spread >= 2)
+before_n = len(df)
+grouped = df.groupby("text", as_index=False).agg(
+    target_median=("target", "median"),
+    target_spread=("target", lambda s: int(s.max() - s.min())),
+)
+df = grouped[grouped["target_spread"] <= 1].copy()
+df["target"] = df["target_median"].round().astype(int)
+df["cefr_level"] = df["target"].map(lambda i: CEFR_ORDER[i])
+df = df.reset_index(drop=True)
+y = df["target"].values
+print(
+    f"   Deduplicated corpus: {before_n} -> {len(df)} unique texts "
+    f"(dropped {len(grouped) - len(df)} conflicting duplicates)"
+)
 
 def _lookup_exact(lower):
     entry = dictionary.get(lower)
