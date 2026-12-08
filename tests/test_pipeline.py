@@ -68,7 +68,7 @@ def test_homograph_and_multisense_levels():
 
     for word in ("meer", "was", "kan", "wil"):
         res = resolve_entry(word)
-        assert res is not None and res[2] == 0, f"Expected A1 (0) for {word}, got {res}"
+        assert res is not None and res[3] == 0, f"Expected A1 (0) for {word}, got {res}"
 
     kabinet_entry = dictionary["kabinet"]
     assert isinstance(kabinet_entry, list) and kabinet_entry[0] is not None

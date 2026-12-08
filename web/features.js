@@ -23,6 +23,12 @@ function isVerbInfinitive(lemma) {
   return /(?:en|aan|oen|ijn|ien)$/.test(lemma) && lemma.length >= 5;
 }
 
+function isCapitalized(word) {
+  if (!word) return false;
+  const ch = word[0];
+  return ch !== ch.toLowerCase() && ch === ch.toUpperCase();
+}
+
 // Safe dictionary lookup (guards against JS Object.prototype keys like "constructor")
 export function lookupExact(dictionary, lower) {
   if (!dictionary || !Object.prototype.hasOwnProperty.call(dictionary, lower)) return null;
@@ -199,7 +205,7 @@ function expandStemCandidates(base, vowels) {
   return out;
 }
 
-// UI-only helper: resolve inflected adjectives, comparatives/superlatives, plurals, diminutives, and participles
+// Resolve inflected adjectives, comparatives/superlatives, plurals, diminutives, and participles
 export function resolveInflectedUi(dictionary, rawWord) {
   const lower = rawWord.toLowerCase().replace(/’/g, "'");
   if (lower.length < 4) return null;
@@ -394,10 +400,11 @@ export function splitSentences(text) {
 export function extractFeaturesFromSentences(sentClauseLists, dictionary, modelMeta) {
   const rareThreshold = modelMeta.rare_zipf_threshold ?? 4.0;
   const sentLengths = [];
-  const mergedTokens = []; // { wordLen, resolved, rawLower }
+  const mergedTokens = []; // { wordLen, rawWord, resolved, comp, tokIdx }
 
   for (const clauses of sentClauseLists) {
     let sentWordCount = 0;
+    let tokIdxInSent = 0;
     for (const clauseWords of clauses) {
       const sepMatches = findSeparableMatches(clauseWords, dictionary);
       for (let i = 0; i < clauseWords.length; i++) {
@@ -407,17 +414,28 @@ export function extractFeaturesFromSentences(sentClauseLists, dictionary, modelM
           sentWordCount++;
           mergedTokens.push({
             wordLen: sep.surfaceLength,
+            rawWord: clauseWords[i],
             resolved: sep.resolved,
-            rawLower: sep.resolved.lemma
+            comp: null,
+            tokIdx: tokIdxInSent
           });
+          tokIdxInSent++;
         } else {
           const w = clauseWords[i];
           sentWordCount++;
+          const resolved = resolveEntry(dictionary, w);
+          let comp = null;
+          if (!resolved || (!resolved.d && resolved.z <= 0)) {
+            comp = splitCompound(dictionary, w);
+          }
           mergedTokens.push({
             wordLen: w.length,
-            resolved: resolveEntry(dictionary, w),
-            rawLower: w.toLowerCase()
+            rawWord: w,
+            resolved,
+            comp,
+            tokIdx: tokIdxInSent
           });
+          tokIdxInSent++;
         }
       }
     }
@@ -446,27 +464,42 @@ export function extractFeaturesFromSentences(sentClauseLists, dictionary, modelM
   let commonNt2Oov = 0;
 
   for (const tok of mergedTokens) {
-    const resolved = tok.resolved;
+    const { rawWord, resolved, comp, tokIdx } = tok;
     if (resolved) {
       knownDictWords++;
       uniqueLemmas.add(resolved.lemma);
-      if (resolved.z > 0) validZipf.push(resolved.z);
+      const effZ = resolved.z > 0 ? resolved.z : (comp ? comp.z : 0);
+      if (effZ > 0) validZipf.push(effZ);
       if (resolved.c !== null) {
         nt2FirstScores.push(resolved.c);
         if (resolved.c <= 1) nt2A1A2++;
         else if (resolved.c >= 3) nt2B2Plus++;
-      } else if (resolved.z > 0 && resolved.z >= rareThreshold) {
+      } else if (effZ > 0 && effZ >= rareThreshold) {
+        commonNt2Oov++;
+      } else {
+        rareNt2Oov++;
+      }
+    } else if (comp) {
+      uniqueLemmas.add(comp.lemma);
+      validZipf.push(comp.z);
+      if (comp.z >= rareThreshold) {
         commonNt2Oov++;
       } else {
         rareNt2Oov++;
       }
     } else {
-      uniqueLemmas.add(tok.rawLower);
-      rareNt2Oov++;
+      uniqueLemmas.add(rawWord.toLowerCase());
+      if (!(tokIdx > 0 && isCapitalized(rawWord))) {
+        rareNt2Oov++;
+      }
     }
   }
 
-  const guiraudTtr = uniqueLemmas.size / Math.sqrt(numWords);
+  let maasA2 = 0;
+  if (numWords > 1 && uniqueLemmas.size < numWords) {
+    const logN = Math.log(numWords);
+    maasA2 = (logN - Math.log(uniqueLemmas.size)) / (logN * logN);
+  }
 
   let p10Zipf = 0;
   let rareWordRatio = 0;
@@ -487,7 +520,7 @@ export function extractFeaturesFromSentences(sentClauseLists, dictionary, modelM
       stdSentLen,
       avgWordLen,
       longWordRatio,
-      guiraudTtr,
+      maasA2,
       p10Zipf,
       rareWordRatio,
       nt2MeanFirst,
@@ -531,13 +564,14 @@ export function buildChunks(sentClauseLists) {
   return chunks;
 }
 
-// Classify a resolved entry or surface token for UI vocabulary highlighting
+// Classify a resolved entry or surface token for UI vocabulary highlighting (A1–C1 + Rare/Compound)
 export function classifyResolvedEntry(resolved, rawSegment, dictionary, modelMeta) {
   const rareThreshold = modelMeta.rare_zipf_threshold ?? 4.0;
   const nt2Labels = modelMeta.nt2_levels || ["A1", "A2", "B1", "B2", "C1"];
 
   if (resolved && resolved.c !== null) {
-    if (resolved.c <= 1 || resolved.z >= 5.5) return null;
+    // Skip ultra-common function words (de, het, een, van, en...) so A1/A2 highlights stay focused on content words
+    if (resolved.z >= 5.5) return null;
 
     const lvlLabel = nt2Labels[resolved.c];
     const cssKey = lvlLabel.toLowerCase();
@@ -557,6 +591,7 @@ export function classifyResolvedEntry(resolved, rawSegment, dictionary, modelMet
       word: resolved.lemma,
       badge: lvlLabel,
       cssKey,
+      cefrRank: resolved.c,
       sortRank: resolved.c,
       definition
     };
@@ -568,6 +603,7 @@ export function classifyResolvedEntry(resolved, rawSegment, dictionary, modelMet
       word: resolved.lemma,
       badge: `Rare · ${resolved.z}`,
       cssKey: "rare",
+      cefrRank: 3,
       sortRank: 3.5,
       definition: resolved.d
     };
@@ -581,6 +617,7 @@ export function classifyResolvedEntry(resolved, rawSegment, dictionary, modelMet
         word: compound.lemma,
         badge: "Compound",
         cssKey: "rare",
+        cefrRank: 2,
         sortRank: 2.5,
         definition: compound.d
       };

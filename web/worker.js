@@ -11,7 +11,7 @@ import {
   getBorderlineNote,
   scoreToBarPercent,
   LONG_TEXT_WORD_LIMIT
-} from "./features.js?v=1.6.5";
+} from "./features.js?v=1.6.6";
 
 let dictionary = null;
 let modelMeta = null;
@@ -32,11 +32,11 @@ const EXPLAIN_SPECS = [
     fmt: v => `${(v * 100).toFixed(1)}%`
   },
   {
-    key: "guiraud_ttr",
+    key: "maas_a2",
     idx: 5,
-    label: "Lexical diversity (Guiraud)",
-    higherIsHarder: true,
-    fmt: v => v.toFixed(2)
+    label: "Lexical repetition (Maas a² · lower = richer)",
+    higherIsHarder: false,
+    fmt: v => v.toFixed(4)
   },
   {
     key: "p10_zipf",
@@ -120,7 +120,7 @@ function renderAnnotatedText(rawText) {
       if (!vocabMap.has(vocabInfo.key)) {
         vocabMap.set(vocabInfo.key, vocabInfo);
       }
-      return `<span class="word-token hl hl-${vocabInfo.cssKey}" data-word="${escapeHtml(token)}"${sepAttr}>${escapeHtml(token)}</span>`;
+      return `<span class="word-token hl hl-${vocabInfo.cssKey}" data-word="${escapeHtml(token)}" data-cefr-rank="${vocabInfo.cefrRank}"${sepAttr}>${escapeHtml(token)}</span>`;
     }
     return `<span class="word-token" data-word="${escapeHtml(token)}"${sepAttr}>${escapeHtml(token)}</span>`;
   });
@@ -145,10 +145,10 @@ function buildWhyThisLevel(features, predLabel) {
     let statusLabel = `Typical for ${predLabel}`;
     if (val < p25) {
       status = spec.higherIsHarder ? "easier" : "harder";
-      statusLabel = spec.higherIsHarder ? `Below ${predLabel} range` : `Rarer than typical ${predLabel}`;
+      statusLabel = spec.higherIsHarder ? `Below ${predLabel} range` : `Harder than typical ${predLabel}`;
     } else if (val > p75) {
       status = spec.higherIsHarder ? "harder" : "easier";
-      statusLabel = spec.higherIsHarder ? `Above ${predLabel} range` : `More common than typical ${predLabel}`;
+      statusLabel = spec.higherIsHarder ? `Above ${predLabel} range` : `Easier than typical ${predLabel}`;
     }
 
     return {

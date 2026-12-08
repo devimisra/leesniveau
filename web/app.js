@@ -3,9 +3,9 @@ import {
   extractFeaturesFromSentences,
   buildChunks,
   LONG_TEXT_WORD_LIMIT
-} from "./features.js?v=1.6.5";
+} from "./features.js?v=1.6.6";
 
-const APP_VERSION = "1.6.5";
+const APP_VERSION = "1.6.6";
 const SAMPLE_TEXTS = {
   a2:
     "Het NOS Journaal in Makkelijke Taal heeft minder onderwerpen dan de andere journaals. " +
@@ -45,6 +45,7 @@ const whyListEl = document.getElementById("whyList");
 const annotatedTextEl = document.getElementById("annotatedText");
 const vocabListEl = document.getElementById("vocabList");
 const vocabCountEl = document.getElementById("vocabCount");
+const learnerLevelSelectEl = document.getElementById("learnerLevelSelect");
 const exportAnkiBtn = document.getElementById("exportAnkiBtn");
 const exportCsvBtn = document.getElementById("exportCsvBtn");
 const popupEl = document.getElementById("wordPopup");
@@ -60,6 +61,7 @@ let dictionary = null;
 let worker = null;
 let lastVocabItems = [];
 let activeVocabFilter = "all";
+let minCefrRank = 2; // Default: My level A2 -> focus B1+ (rank >= 2)
 let reqCounter = 0;
 const pendingRequests = new Map();
 
@@ -88,7 +90,7 @@ function callWorker(type, payload) {
 }
 
 function initWorker() {
-  worker = new Worker("./worker.js?v=1.6.5", { type: "module" });
+  worker = new Worker("./worker.js?v=1.6.6", { type: "module" });
   worker.onerror = event => {
     const msg = event?.message || "Failed to load worker.js";
     rejectAllPending(new Error(`Worker error: ${msg}`));
@@ -155,6 +157,13 @@ function renderWhyDrivers(predLabel, drivers) {
   }
 }
 
+function getVisibleVocabItems(vocabItems) {
+  if (activeVocabFilter === "all") {
+    return vocabItems.filter(item => (item.cefrRank ?? 2) >= minCefrRank);
+  }
+  return vocabItems.filter(item => item.cssKey === activeVocabFilter);
+}
+
 function applyVocabFilter() {
   document.querySelectorAll("#vocabFilterBar .filter-btn").forEach(btn => {
     btn.classList.toggle("active", btn.dataset.filter === activeVocabFilter);
@@ -162,7 +171,8 @@ function applyVocabFilter() {
 
   annotatedTextEl.querySelectorAll(".word-token.hl").forEach(span => {
     if (activeVocabFilter === "all") {
-      span.classList.remove("dimmed-token");
+      const rank = Number(span.dataset.cefrRank ?? 2);
+      span.classList.toggle("dimmed-token", rank < minCefrRank);
     } else {
       const matches = span.classList.contains(`hl-${activeVocabFilter}`);
       span.classList.toggle("dimmed-token", !matches);
@@ -174,30 +184,27 @@ function applyVocabFilter() {
 
 function renderVocabList(vocabItems) {
   lastVocabItems = vocabItems;
-  const filtered =
-    activeVocabFilter === "all"
-      ? vocabItems
-      : vocabItems.filter(item => item.cssKey === activeVocabFilter);
+  const filtered = getVisibleVocabItems(vocabItems);
 
   vocabCountEl.textContent =
-    activeVocabFilter === "all"
+    filtered.length === vocabItems.length
       ? String(vocabItems.length)
       : `${filtered.length} / ${vocabItems.length}`;
 
-  exportAnkiBtn.disabled = vocabItems.length === 0;
-  exportCsvBtn.disabled = vocabItems.length === 0;
+  exportAnkiBtn.disabled = filtered.length === 0;
+  exportCsvBtn.disabled = filtered.length === 0;
   vocabListEl.innerHTML = "";
 
   if (vocabItems.length === 0) {
     const li = document.createElement("li");
-    li.textContent = "All recognized vocabulary is A1–A2 level.";
+    li.textContent = "No highlighted vocabulary found in this passage.";
     vocabListEl.appendChild(li);
     return;
   }
 
   if (filtered.length === 0) {
     const li = document.createElement("li");
-    li.textContent = "No vocabulary items match the selected filter.";
+    li.textContent = "No vocabulary items match the selected level or filter.";
     vocabListEl.appendChild(li);
     return;
   }
@@ -279,6 +286,12 @@ async function runGrade() {
   }
 }
 
+learnerLevelSelectEl?.addEventListener("change", () => {
+  minCefrRank = Number(learnerLevelSelectEl.value);
+  activeVocabFilter = "all";
+  applyVocabFilter();
+});
+
 document.getElementById("vocabFilterBar")?.addEventListener("click", e => {
   const btn = e.target.closest(".filter-btn");
   if (!btn || !btn.dataset.filter) return;
@@ -358,8 +371,9 @@ clearBtn.addEventListener("click", () => {
 });
 
 exportAnkiBtn.addEventListener("click", () => {
-  if (!lastVocabItems.length) return;
-  const lines = lastVocabItems.map(
+  const items = getVisibleVocabItems(lastVocabItems);
+  if (!items.length) return;
+  const lines = items.map(
     item => `${item.word}\t${item.definition}\t${item.badge}`
   );
   const blob = new Blob([lines.join("\n")], { type: "text/tab-separated-values;charset=utf-8" });
@@ -372,10 +386,11 @@ exportAnkiBtn.addEventListener("click", () => {
 });
 
 exportCsvBtn.addEventListener("click", () => {
-  if (!lastVocabItems.length) return;
+  const items = getVisibleVocabItems(lastVocabItems);
+  if (!items.length) return;
   const rows = [
     "level,word,definition",
-    ...lastVocabItems.map(
+    ...items.map(
       item =>
         `"${String(item.badge).replace(/"/g, '""')}","${String(item.word).replace(/"/g, '""')}","${String(item.definition).replace(/"/g, '""')}"`
     )
@@ -423,7 +438,7 @@ dropZoneEl?.addEventListener("drop", e => {
 
 if ("serviceWorker" in navigator) {
   window.addEventListener("load", () => {
-    navigator.serviceWorker.register("./sw.js?v=1.6.5").catch(() => {});
+    navigator.serviceWorker.register("./sw.js?v=1.6.6").catch(() => {});
   });
 }
 
@@ -437,9 +452,9 @@ async function fetchJsonStrict(url) {
   try {
     initWorker();
     const [metaResp, dictResp, session] = await Promise.all([
-      fetchJsonStrict("./model_meta.json?v=1.6.5"),
-      fetchJsonStrict("./dictionary.json?v=1.6.5"),
-      ort.InferenceSession.create("./leesniveau_model.onnx?v=1.6.5", {
+      fetchJsonStrict("./model_meta.json?v=1.6.6"),
+      fetchJsonStrict("./dictionary.json?v=1.6.6"),
+      ort.InferenceSession.create("./leesniveau_model.onnx?v=1.6.6", {
         executionProviders: ["wasm"]
       })
     ]);

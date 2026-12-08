@@ -147,7 +147,7 @@ def test_python_js_feature_and_onnx_parity(tmp_path):
 
     # Verify UI morphological, compound, and separable-verb guards stay intact
     ui = js_result["uiChecks"]
-    assert ui["snellere"] is None  # resolves to A1/A2 'snel', not 'snel + leren'
+    assert ui["snellere"] is None or ui["snellere"]["badge"] in {"A1", "A2"}
     assert ui["langjarige"] is None or ui["langjarige"]["badge"] != "Compound"
     assert ui["heroverweging"]["definition"].startswith("her- (re-)")
     assert ui["industriestrategie"]["badge"] == "Compound"

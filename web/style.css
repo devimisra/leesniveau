@@ -470,16 +470,47 @@ button,
   background: rgba(221, 214, 254, 0.75);
 }
 
+.badge-a1,
+.badge-a2 {
+  background: #dcfce7;
+  color: #166534;
+}
+
+.word-token.hl-a1,
+.word-token.hl-a2 {
+  background: rgba(187, 247, 208, 0.75);
+}
+
+.level-select {
+  padding: 5px 9px;
+  font-size: 0.82rem;
+  border-radius: 8px;
+  border: 1px solid var(--border);
+  background: #fff;
+  color: var(--text);
+  cursor: pointer;
+}
+
 .word-token.dimmed-token {
   opacity: 0.22;
   transition: opacity 0.15s ease;
+}
+
+.highlight-controls {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  margin-bottom: 12px;
+  padding-bottom: 10px;
+  border-bottom: 1px solid var(--border);
 }
 
 .filter-bar {
   display: flex;
   flex-wrap: wrap;
   gap: 6px;
-  margin-bottom: 12px;
 }
 
 .filter-btn {
