@@ -537,7 +537,7 @@ async function fetchJsonStrict(url) {
     const [metaResp, dictResp, session] = await Promise.all([
       fetchJsonStrict("./model_meta.json?v=1.6.10"),
       fetchJsonStrict("./dictionary.json?v=1.6.10"),
-      ort.InferenceSession.create("./leesniveau_model.onnx?v=1.6.10", {
+      ort.InferenceSession.create("./leesniveau_model.onnx?v=1.6.12", {
         executionProviders: ["wasm"]
       })
     ]);
