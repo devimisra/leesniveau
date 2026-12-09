@@ -3,9 +3,9 @@ import {
   extractFeaturesFromSentences,
   buildChunks,
   LONG_TEXT_WORD_LIMIT
-} from "./features.js?v=1.6.6";
+} from "./features.js?v=1.6.10";
 
-const APP_VERSION = "1.6.6";
+const APP_VERSION = "1.6.10";
 const SAMPLE_TEXTS = {
   a2:
     "Het NOS Journaal in Makkelijke Taal heeft minder onderwerpen dan de andere journaals. " +
@@ -54,6 +54,7 @@ const annotatedTextEl = document.getElementById("annotatedText");
 const vocabListEl = document.getElementById("vocabList");
 const vocabCountEl = document.getElementById("vocabCount");
 const learnerLevelSelectEl = document.getElementById("learnerLevelSelect");
+const heatmapToggleBtnEl = document.getElementById("heatmapToggleBtn");
 const exportAnkiBtn = document.getElementById("exportAnkiBtn");
 const exportCsvBtn = document.getElementById("exportCsvBtn");
 const popupEl = document.getElementById("wordPopup");
@@ -70,6 +71,7 @@ let worker = null;
 let lastVocabItems = [];
 let activeVocabFilter = "all";
 let minCefrRank = 2; // Default: My level A2 -> focus B1+ (rank >= 2)
+let heatmapEnabled = false;
 let reqCounter = 0;
 const pendingRequests = new Map();
 
@@ -98,7 +100,7 @@ function callWorker(type, payload) {
 }
 
 function initWorker() {
-  worker = new Worker("./worker.js?v=1.6.6", { type: "module" });
+  worker = new Worker("./worker.js?v=1.6.10", { type: "module" });
   worker.onerror = event => {
     const msg = event?.message || "Failed to load worker.js";
     rejectAllPending(new Error(`Worker error: ${msg}`));
@@ -165,6 +167,60 @@ function renderWhyDrivers(predLabel, drivers) {
   }
 }
 
+function wrapAnnotatedSentences(sentences) {
+  if (!Array.isArray(sentences) || !sentences.length) return;
+  const totalText = annotatedTextEl.textContent || "";
+  if (totalText !== sentences.map(s => s.text).join("")) return;
+
+  const wrapperFrag = document.createDocumentFragment();
+  const nodes = Array.from(annotatedTextEl.childNodes);
+  let nodeIdx = 0;
+  let offsetInNode = 0;
+
+  for (const sent of sentences) {
+    const span = document.createElement("span");
+    span.className = "sent-span";
+    span.dataset.sentRank = String(sent.rank);
+    if (sent.info) span.title = sent.info;
+
+    let remaining = sent.text.length;
+    while (remaining > 0 && nodeIdx < nodes.length) {
+      const node = nodes[nodeIdx];
+      const nodeText = node.textContent || "";
+      const avail = nodeText.length - offsetInNode;
+
+      if (avail <= remaining) {
+        if (offsetInNode === 0) {
+          span.appendChild(node);
+        } else {
+          span.appendChild(document.createTextNode(nodeText.slice(offsetInNode)));
+        }
+        remaining -= avail;
+        nodeIdx++;
+        offsetInNode = 0;
+      } else {
+        span.appendChild(
+          document.createTextNode(nodeText.slice(offsetInNode, offsetInNode + remaining))
+        );
+        offsetInNode += remaining;
+        remaining = 0;
+      }
+    }
+    wrapperFrag.appendChild(span);
+  }
+
+  annotatedTextEl.replaceChildren(wrapperFrag);
+}
+
+function applySentenceHeatmap() {
+  annotatedTextEl.querySelectorAll(".sent-span").forEach(span => {
+    const sentRank = Number(span.dataset.sentRank ?? 0);
+    const diff = sentRank - minCefrRank;
+    span.classList.toggle("sent-stretch-1", diff === 1);
+    span.classList.toggle("sent-stretch-2", diff >= 2);
+  });
+}
+
 function getVisibleVocabItems(vocabItems) {
   if (activeVocabFilter === "all") {
     return vocabItems.filter(item => (item.cefrRank ?? 2) >= minCefrRank);
@@ -194,6 +250,7 @@ function applyVocabFilter() {
     }
   });
 
+  applySentenceHeatmap();
   renderVocabList(lastVocabItems);
 }
 
@@ -293,6 +350,7 @@ async function runGrade() {
     renderChunkSummary(res.chunkSummary);
     renderWhyDrivers(res.predLabel, res.whyDrivers);
     annotatedTextEl.innerHTML = res.annotatedHtml;
+    wrapAnnotatedSentences(res.sentences);
     renderVocabList(res.vocabItems);
     applyVocabFilter();
     resultsSectionEl.hidden = false;
@@ -312,6 +370,16 @@ document.getElementById("vocabFilterBar")?.addEventListener("click", e => {
   if (!btn || !btn.dataset.filter) return;
   activeVocabFilter = btn.dataset.filter;
   applyVocabFilter();
+});
+
+heatmapToggleBtnEl?.addEventListener("click", () => {
+  heatmapEnabled = !heatmapEnabled;
+  heatmapToggleBtnEl.classList.toggle("active", heatmapEnabled);
+  heatmapToggleBtnEl.setAttribute("aria-pressed", String(heatmapEnabled));
+  heatmapToggleBtnEl.textContent = heatmapEnabled
+    ? "Sentence Heatmap: On"
+    : "Sentence Heatmap: Off";
+  annotatedTextEl.classList.toggle("heatmap-on", heatmapEnabled);
 });
 
 annotatedTextEl.addEventListener("click", async e => {
@@ -453,7 +521,7 @@ dropZoneEl?.addEventListener("drop", e => {
 
 if ("serviceWorker" in navigator) {
   window.addEventListener("load", () => {
-    navigator.serviceWorker.register("./sw.js?v=1.6.6").catch(() => {});
+    navigator.serviceWorker.register("./sw.js?v=1.6.10").catch(() => {});
   });
 }
 
@@ -467,9 +535,9 @@ async function fetchJsonStrict(url) {
   try {
     initWorker();
     const [metaResp, dictResp, session] = await Promise.all([
-      fetchJsonStrict("./model_meta.json?v=1.6.6"),
-      fetchJsonStrict("./dictionary.json?v=1.6.6"),
-      ort.InferenceSession.create("./leesniveau_model.onnx?v=1.6.6", {
+      fetchJsonStrict("./model_meta.json?v=1.6.10"),
+      fetchJsonStrict("./dictionary.json?v=1.6.10"),
+      ort.InferenceSession.create("./leesniveau_model.onnx?v=1.6.10", {
         executionProviders: ["wasm"]
       })
     ]);

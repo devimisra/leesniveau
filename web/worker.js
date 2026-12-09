@@ -11,10 +11,12 @@ import {
   getBorderlineNote,
   scoreToBarPercent,
   LONG_TEXT_WORD_LIMIT
-} from "./features.js?v=1.6.6";
+} from "./features.js?v=1.6.10";
 
 let dictionary = null;
 let modelMeta = null;
+
+const SENT_CEFR_LABELS = ["A1", "A2", "B1", "B2", "C1", "C2"];
 
 const EXPLAIN_SPECS = [
   {
@@ -68,6 +70,84 @@ function escapeHtml(str) {
     .replace(/>/g, "&gt;")
     .replace(/"/g, "&quot;")
     .replace(/'/g, "&#39;");
+}
+
+function splitSentencesPreserve(text) {
+  const spans = [];
+  const boundaryRe = /[.!?]+(?:\s+|$)/g;
+  let last = 0;
+  let match;
+  while ((match = boundaryRe.exec(text)) !== null) {
+    const end = match.index + match[0].length;
+    spans.push(text.slice(last, end));
+    last = end;
+  }
+  if (last < text.length) {
+    spans.push(text.slice(last));
+  }
+  return spans.filter(Boolean);
+}
+
+function scoreSentences(text, dict) {
+  return splitSentencesPreserve(text).map(rawSentence => {
+    const words = rawSentence.match(/[A-Za-zÀ-ÿ'-]+/g) || [];
+    const n = words.length;
+    if (n === 0) {
+      return { text: rawSentence, rank: 0, label: "A1", wordCount: 0, b2PlusCount: 0, info: "" };
+    }
+
+    let longWords = 0;
+    let cefrSum = 0;
+    let b2PlusCount = 0;
+    const zipfs = [];
+
+    for (const w of words) {
+      if (w.length >= 7) longWords++;
+      const lower = w.toLowerCase();
+      let entry = dict[lower];
+      let cOverride = null;
+
+      if (Array.isArray(entry) && entry[0] === "=") {
+        cOverride = typeof entry[2] === "number" ? entry[2] : null;
+        entry = dict[entry[1]] || entry;
+      }
+
+      if (Array.isArray(entry)) {
+        const z = typeof entry[1] === "number" ? entry[1] : 0;
+        const c = cOverride !== null ? cOverride : (typeof entry[2] === "number" ? entry[2] : null);
+        if (z > 0) zipfs.push(z);
+        if (c !== null) {
+          cefrSum += c;
+          if (c >= 3) b2PlusCount++;
+        } else if (z > 0 && z < 4.0) {
+          cefrSum += 3.0;
+          b2PlusCount++;
+        } else {
+          cefrSum += 1.5;
+        }
+      } else {
+        cefrSum += 2.0;
+      }
+    }
+
+    const meanC = cefrSum / n;
+    zipfs.sort((a, b) => a - b);
+    const p10Zipf = zipfs.length ? zipfs[Math.floor(0.1 * (zipfs.length - 1))] : 4.5;
+
+    const raw =
+      0.15 +
+      0.045 * Math.max(0, Math.min(n, 35) - 6) +
+      1.65 * (longWords / n) +
+      1.65 * meanC +
+      2.40 * (b2PlusCount / n) +
+      Math.max(0, (4.0 - p10Zipf) * 0.25);
+
+    const rank = Math.max(0, Math.min(5, Math.round(raw)));
+    const label = SENT_CEFR_LABELS[rank];
+    const info = `Sentence: ${label} · ${n} words · ${b2PlusCount} B2+/Rare`;
+
+    return { text: rawSentence, rank, label, wordCount: n, b2PlusCount, info };
+  });
 }
 
 function resolveWithUiFallback(rawWord) {
@@ -290,6 +370,7 @@ self.onmessage = event => {
     const markerPercent = scoreToBarPercent(finalScore, thresholds);
     const { annotatedHtml, vocabItems } = renderAnnotatedText(text);
     const whyDrivers = buildWhyThisLevel(overallExtraction.features, predLabel);
+    const sentences = scoreSentences(text, dictionary);
 
     self.postMessage({
       type: "ANALYZE_RESULT",
@@ -303,7 +384,8 @@ self.onmessage = event => {
         chunkSummary,
         annotatedHtml,
         vocabItems,
-        whyDrivers
+        whyDrivers,
+        sentences
       }
     });
     return;
