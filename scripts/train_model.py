@@ -2,6 +2,7 @@ import json
 import math
 import re
 import warnings
+from pathlib import Path
 import numpy as np
 import pandas as pd
 import xgboost as xgb
@@ -10,16 +11,16 @@ from onnxmltools.convert.common.data_types import FloatTensorType
 from scipy.optimize import minimize
 from sklearn.metrics import cohen_kappa_score, mean_absolute_error, recall_score
 from sklearn.model_selection import StratifiedKFold
-from sklearn.utils.class_weight import compute_sample_weight
 
 warnings.filterwarnings("ignore")
 
 DATA_PATH = "../data/local_elg_cefr_nl.json"
+EXTRA_DATA_PATH = "../data/extra_cefr_nl.json"
 DICT_PATH = "../web/dictionary.json"
 ONNX_OUT = "../web/leesniveau_model.onnx"
 META_OUT = "../web/model_meta.json"
 
-MODEL_VERSION = "1.6.2"
+MODEL_VERSION = "1.6.3"
 CEFR_ORDER = ["A1", "A2", "B1", "B2", "C1", "C2"]
 NT2_LEVELS = ["A1", "A2", "B1", "B2", "C1"]
 CEFR_MAP = {lvl: i for i, lvl in enumerate(CEFR_ORDER)}
@@ -74,10 +75,17 @@ with open(DICT_PATH, "r", encoding="utf-8") as f:
     dictionary = json.load(f)
 
 df = pd.read_json(DATA_PATH)
-df = df.dropna(subset=["cefr_level", "text"])
 if "category" in df.columns:
     df = df[df["category"] == "reference"]
 
+if Path(EXTRA_DATA_PATH).exists():
+    extra_df = pd.read_json(EXTRA_DATA_PATH)
+    if "category" in extra_df.columns:
+        extra_df = extra_df[extra_df["category"] == "reference"]
+    print(f"   Merging {len(extra_df)} rows from {EXTRA_DATA_PATH}...")
+    df = pd.concat([df, extra_df], ignore_index=True)
+
+df = df.dropna(subset=["cefr_level", "text"]).copy()
 df["text"] = df["text"].str.strip()
 df["cefr_level"] = df["cefr_level"].str.replace("+", "", regex=False)
 df["target"] = df["cefr_level"].map(CEFR_MAP)
@@ -95,10 +103,13 @@ df["target"] = df["target_median"].round().astype(int)
 df["cefr_level"] = df["target"].map(lambda i: CEFR_ORDER[i])
 df = df.reset_index(drop=True)
 y = df["target"].values
+counts_str = ", ".join(f"{lvl}:{int((y == i).sum())}" for i, lvl in enumerate(CEFR_ORDER))
 print(
     f"   Deduplicated corpus: {before_n} -> {len(df)} unique texts "
     f"(dropped {len(grouped) - len(df)} conflicting duplicates)"
 )
+print(f"   Class counts: {counts_str}")
+
 
 def _lookup_exact(lower):
     entry = dictionary.get(lower)
@@ -435,10 +446,27 @@ def fit_thresholds(y_true, raw_scores):
         if any(t[i] >= t[i + 1] for i in range(len(t) - 1)):
             return 1.0
         preds = apply_thresholds(raw_scores, t)
-        return -cohen_kappa_score(y_true, preds, weights="quadratic")
+        qwk = cohen_kappa_score(y_true, preds, weights="quadratic")
+        macro_rec = recall_score(y_true, preds, average="macro", zero_division=0)
+        return -(0.75 * qwk + 0.25 * macro_rec)
 
     res = minimize(loss, init, method="Nelder-Mead", options={"maxiter": 1000})
     return [round(float(x), 4) for x in res.x]
+
+
+def compute_sample_weights(y_arr: np.ndarray, power: float = 0.5) -> np.ndarray:
+    """Smoothed inverse-frequency sample weights normalized to mean 1.0."""
+    if power <= 0.0:
+        return np.ones(len(y_arr), dtype=np.float32)
+    classes, counts = np.unique(y_arr, return_counts=True)
+    n_samples = len(y_arr)
+    n_classes = len(classes)
+    class_weights = {
+        int(c): (n_samples / (n_classes * cnt)) ** power
+        for c, cnt in zip(classes, counts)
+    }
+    weights = np.array([class_weights[int(lbl)] for lbl in y_arr], dtype=np.float32)
+    return weights / weights.mean()
 
 
 def build_model():
@@ -457,47 +485,71 @@ def build_model():
 print(f"2. Extracting 11 JS-parity features (v{MODEL_VERSION}) for {len(df)} texts...")
 X = np.array([extract_features(t) for t in df["text"]], dtype=np.float32)
 
-print("3. Validating naive vs. tuned thresholds (5-fold CV)...")
+print("3. Benchmarking sample-weight powers & thresholds (5-fold CV)...")
 skf = StratifiedKFold(n_splits=5, shuffle=True, random_state=42)
-oof_raw = np.zeros(len(y), dtype=float)
-oof_tuned = np.zeros(len(y), dtype=int)
-
-for tr_idx, va_idx in skf.split(X, y):
-    sw_tr = np.sqrt(compute_sample_weight("balanced", y[tr_idx]))
-    m = build_model()
-    m.fit(X[tr_idx], y[tr_idx], sample_weight=sw_tr)
-
-    tr_scores = m.predict(X[tr_idx])
-    va_scores = m.predict(X[va_idx])
-    oof_raw[va_idx] = va_scores
-
-    fold_t = fit_thresholds(y[tr_idx], tr_scores)
-    oof_tuned[va_idx] = apply_thresholds(va_scores, fold_t)
-
 naive_thresholds = [0.5, 1.5, 2.5, 3.5, 4.5]
-oof_naive = apply_thresholds(oof_raw, naive_thresholds)
 
-for name, preds in [("Naive [0.5..4.5]", oof_naive), ("Tuned thresholds", oof_tuned)]:
-    diffs = np.abs(y - preds)
-    print(
-        f"   {name:18s} | Exact: {np.mean(diffs == 0):.1%} | "
-        f"Adj(±1): {np.mean(diffs <= 1):.1%} | Off(≥2): {np.mean(diffs >= 2):.1%} | "
-        f"MAE: {mean_absolute_error(y, preds):.3f} | "
-        f"QWK: {cohen_kappa_score(y, preds, weights='quadratic'):.3f} | "
-        f"MacroRec: {recall_score(y, preds, average='macro'):.1%}"
-    )
+best_run = None
+for power in [0.0, 0.50, 0.75, 1.00]:
+    oof_raw = np.zeros(len(y), dtype=float)
+    oof_tuned = np.zeros(len(y), dtype=int)
 
-qwk_naive = cohen_kappa_score(y, oof_naive, weights="quadratic")
-qwk_tuned = cohen_kappa_score(y, oof_tuned, weights="quadratic")
-if qwk_tuned > qwk_naive + 0.003:
-    final_thresholds = fit_thresholds(y, oof_raw)
-    print(f"   -> Using tuned thresholds: {final_thresholds}")
+    for tr_idx, va_idx in skf.split(X, y):
+        sw_tr = compute_sample_weights(y[tr_idx], power=power)
+        m = build_model()
+        m.fit(X[tr_idx], y[tr_idx], sample_weight=sw_tr)
+
+        tr_scores = m.predict(X[tr_idx])
+        va_scores = m.predict(X[va_idx])
+        oof_raw[va_idx] = va_scores
+
+        fold_t = fit_thresholds(y[tr_idx], tr_scores)
+        oof_tuned[va_idx] = apply_thresholds(va_scores, fold_t)
+
+    oof_naive = apply_thresholds(oof_raw, naive_thresholds)
+    for mode_name, preds in [("Naive", oof_naive), ("Tuned", oof_tuned)]:
+        diffs = np.abs(y - preds)
+        exact = float(np.mean(diffs == 0))
+        adj1 = float(np.mean(diffs <= 1))
+        off2 = float(np.mean(diffs >= 2))
+        mae = float(mean_absolute_error(y, preds))
+        qwk = float(cohen_kappa_score(y, preds, weights="quadratic"))
+        per_rec = recall_score(y, preds, average=None, zero_division=0)
+        macro_rec = float(np.mean(per_rec))
+        tail_str = "/".join(f"{per_rec[i]:.0%}" for i in (0, 4, 5))
+
+        print(
+            f"   p={power:.2f} [{mode_name:5s}] | Exact:{exact:5.1%} | Adj±1:{adj1:5.1%} | "
+            f"Off≥2:{off2:4.1%} | MAE:{mae:.3f} | QWK:{qwk:.3f} | "
+            f"MacroRec:{macro_rec:5.1%} | A1/C1/C2:{tail_str}"
+        )
+
+        # Selection score balances overall QWK with tail-class Macro Recall
+        combo_score = 0.75 * qwk + 0.25 * macro_rec
+        if best_run is None or combo_score > best_run["combo_score"]:
+            best_run = {
+                "power": power,
+                "mode": mode_name,
+                "oof_raw": oof_raw,
+                "qwk": qwk,
+                "macro_rec": macro_rec,
+                "combo_score": combo_score,
+            }
+
+best_power = best_run["power"]
+if best_run["mode"] == "Tuned":
+    final_thresholds = fit_thresholds(y, best_run["oof_raw"])
 else:
     final_thresholds = naive_thresholds
-    print(f"   -> Keeping naive thresholds: {final_thresholds}")
+
+print(
+    f"   -> Selected power={best_power:.2f} ({best_run['mode']}) | "
+    f"QWK={best_run['qwk']:.3f}, MacroRec={best_run['macro_rec']:.1%}, "
+    f"thresholds={final_thresholds}"
+)
 
 print("4. Training final 11-feature (200-tree) model & exporting ONNX...")
-sw_full = np.sqrt(compute_sample_weight("balanced", y))
+sw_full = compute_sample_weights(y, power=best_power)
 final_model = build_model()
 final_model.fit(X, y, sample_weight=sw_full)
 

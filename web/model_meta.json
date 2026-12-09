@@ -1,5 +1,5 @@
 {
-  "version": "1.6.2",
+  "version": "1.6.3",
   "model_type": "regressor",
   "features": [
     "avg_sent_len",
@@ -30,11 +30,11 @@
     "C1"
   ],
   "thresholds": [
-    0.5,
-    1.5,
-    2.5,
-    3.5,
-    4.5
+    0.5199,
+    1.5875,
+    2.5941,
+    3.2125,
+    4.0708
   ],
   "rare_zipf_threshold": 4.0,
   "feature_profiles": {
@@ -382,16 +382,16 @@
     }
   },
   "feature_importance": {
-    "avg_sent_len": 0.0513,
-    "max_sent_len": 0.2413,
-    "std_sent_len": 0.2518,
-    "avg_word_len": 0.0631,
-    "long_word_ratio": 0.0527,
-    "maas_a2": 0.047,
-    "p10_zipf": 0.0367,
-    "rare_word_ratio": 0.0263,
-    "nt2_mean_first": 0.1555,
-    "rare_nt2_oov_ratio": 0.0485,
-    "common_nt2_oov_ratio": 0.0258
+    "avg_sent_len": 0.0687,
+    "max_sent_len": 0.2396,
+    "std_sent_len": 0.1443,
+    "avg_word_len": 0.0747,
+    "long_word_ratio": 0.0563,
+    "maas_a2": 0.0686,
+    "p10_zipf": 0.0479,
+    "rare_word_ratio": 0.0437,
+    "nt2_mean_first": 0.1272,
+    "rare_nt2_oov_ratio": 0.0878,
+    "common_nt2_oov_ratio": 0.041
   }
 }
