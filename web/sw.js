@@ -1,4 +1,4 @@
-const CACHE_NAME = "leesniveau-v1.6.10";
+const CACHE_NAME = "leesniveau-v1.6.11";
 const CORE_ASSETS = [
   "./",
   "./index.html",
@@ -30,6 +30,55 @@ function isCacheableOrtAsset(url) {
   );
 }
 
+function isNetworkFirstAppShell(request, url) {
+  if (request.mode === "navigate") return true;
+  const path = url.pathname.toLowerCase();
+  return (
+    path.endsWith("/") ||
+    path.endsWith(".html") ||
+    path.endsWith(".css") ||
+    path.endsWith(".js") ||
+    path.endsWith(".mjs") ||
+    path.endsWith("/manifest.json") ||
+    path.endsWith("/model_meta.json")
+  );
+}
+
+async function networkFirst(request) {
+  const cache = await caches.open(CACHE_NAME);
+  try {
+    const response = await fetch(request);
+    if (response && response.status === 200) {
+      cache.put(request, response.clone());
+    }
+    return response;
+  } catch {
+    const exactMatch = await cache.match(request);
+    if (exactMatch) return exactMatch;
+    const fallbackMatch = await cache.match(request, { ignoreSearch: true });
+    if (fallbackMatch) return fallbackMatch;
+    throw new Error("Offline and asset not cached");
+  }
+}
+
+async function cacheFirst(request) {
+  const cache = await caches.open(CACHE_NAME);
+  const exactMatch = await cache.match(request);
+  if (exactMatch) return exactMatch;
+
+  try {
+    const response = await fetch(request);
+    if (response && (response.status === 200 || response.type === "opaque")) {
+      cache.put(request, response.clone());
+    }
+    return response;
+  } catch (err) {
+    const fallbackMatch = await cache.match(request, { ignoreSearch: true });
+    if (fallbackMatch) return fallbackMatch;
+    throw err;
+  }
+}
+
 self.addEventListener("install", (event) => {
   event.waitUntil(
     caches.open(CACHE_NAME).then((cache) => cache.addAll(CORE_ASSETS))
@@ -59,17 +108,9 @@ self.addEventListener("fetch", (event) => {
 
   if (!sameOrigin && !ortCdn) return;
 
-  event.respondWith(
-    caches.match(event.request, { ignoreSearch: true }).then((cached) => {
-      if (cached) return cached;
-
-      return fetch(event.request).then((response) => {
-        if (response && (response.status === 200 || response.type === "opaque")) {
-          const clone = response.clone();
-          caches.open(CACHE_NAME).then((cache) => cache.put(event.request, clone));
-        }
-        return response;
-      });
-    })
-  );
+  if (sameOrigin && isNetworkFirstAppShell(event.request, url)) {
+    event.respondWith(networkFirst(event.request));
+  } else {
+    event.respondWith(cacheFirst(event.request));
+  }
 });
