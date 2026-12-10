@@ -20,9 +20,10 @@ const SAMPLE_TEXTS = {
   c1:
     "De toenemende verwevenheid van geopolitieke belangen en mondiale toeleveringsketens dwingt Europese beleidsmakers " +
     "tot een fundamentele heroverweging van hun industriestrategie. Waar decennialang werd uitgegaan van ongehinderde " +
-    "marktintegratie als waarborg voor welvaart, verschuift de nadruk thans naar strategische autonomie en weerbaarheid. " +
-    "Daarmee rijst de prangende vraag hoe de Unie haar open handelskarakter kan verzoenen met gerichte investeringsscreening " +
-    "en een slagvaardig industriebeleid zonder in protectionisme te vervallen.",
+    "marktintegratie als waarborg voor welvaart, verschuift de nadruk thans naar strategische autonomie, " +
+    "technologische weerbaarheid en duurzame concurrentiekracht. Een doeltreffend wetgevingskader vereist derhalve " +
+    "zorgvuldige afstemming tussen nationale begrotingsdiscipline, grensoverschrijdende kennissamenwerking " +
+    "en streng toezicht op buitenlandse overnames binnen vitale infrastructuursectoren.",
 };
 
 const ALL_FILTER_LABELS = {
