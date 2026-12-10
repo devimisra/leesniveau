@@ -5,7 +5,7 @@ import {
   LONG_TEXT_WORD_LIMIT
 } from "./features.js?v=1.6.10";
 
-const APP_VERSION = "1.6.10";
+const APP_VERSION = "1.6.14";
 const SAMPLE_TEXTS = {
   a2:
     "Het NOS Journaal in Makkelijke Taal heeft minder onderwerpen dan de andere journaals. " +
@@ -20,7 +20,9 @@ const SAMPLE_TEXTS = {
   c1:
     "De toenemende verwevenheid van geopolitieke belangen en mondiale toeleveringsketens dwingt Europese beleidsmakers " +
     "tot een fundamentele heroverweging van hun industriestrategie. Waar decennialang werd uitgegaan van ongehinderde " +
-    "marktintegratie als waarborg voor welvaart, verschuift de nadruk thans naar strategische autonomie en weerbaarheid."
+    "marktintegratie als waarborg voor welvaart, verschuift de nadruk thans naar strategische autonomie en weerbaarheid. " +
+    "Daarmee rijst de prangende vraag hoe de Unie haar open handelskarakter kan verzoenen met gerichte investeringsscreening " +
+    "en een slagvaardig industriebeleid zonder in protectionisme te vervallen.",
 };
 
 const ALL_FILTER_LABELS = {
