@@ -5,7 +5,7 @@ import {
   LONG_TEXT_WORD_LIMIT
 } from "./features.js?v=1.6.10";
 
-const APP_VERSION = "1.6.14";
+const APP_VERSION = "1.6.15";
 const SAMPLE_TEXTS = {
   a2:
     "Het NOS Journaal in Makkelijke Taal heeft minder onderwerpen dan de andere journaals. " +
@@ -459,8 +459,10 @@ clearBtn.addEventListener("click", () => {
 exportAnkiBtn.addEventListener("click", () => {
   const items = getVisibleVocabItems(lastVocabItems);
   if (!items.length) return;
+  const cleanTsv = val => String(val ?? "").replace(/[\t\r\n]+/g, " ").trim();
   const lines = items.map(
-    item => `${item.word}\t${item.definition}\t${item.badge}`
+    item =>
+      `${cleanTsv(item.word)}\t${cleanTsv(item.definition)}\t${cleanTsv(item.badge)}\t${cleanTsv(item.sentence)}`
   );
   const blob = new Blob([lines.join("\n")], { type: "text/tab-separated-values;charset=utf-8" });
   const url = URL.createObjectURL(blob);
@@ -474,11 +476,13 @@ exportAnkiBtn.addEventListener("click", () => {
 exportCsvBtn.addEventListener("click", () => {
   const items = getVisibleVocabItems(lastVocabItems);
   if (!items.length) return;
+  const escCsv = val =>
+    `"${String(val ?? "").replace(/\r?\n+/g, " ").trim().replace(/"/g, '""')}"`;
   const rows = [
-    "level,word,definition",
+    "level,word,definition,context_sentence",
     ...items.map(
       item =>
-        `"${String(item.badge).replace(/"/g, '""')}","${String(item.word).replace(/"/g, '""')}","${String(item.definition).replace(/"/g, '""')}"`
+        `${escCsv(item.badge)},${escCsv(item.word)},${escCsv(item.definition)},${escCsv(item.sentence)}`
     )
   ];
   const blob = new Blob([rows.join("\n")], { type: "text/csv;charset=utf-8" });

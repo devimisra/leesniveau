@@ -88,6 +88,28 @@ function splitSentencesPreserve(text) {
   return spans.filter(Boolean);
 }
 
+function buildSentenceSpans(text) {
+  const spans = [];
+  const boundaryRe = /[.!?]+(?:\s+|$)|\r?\n+/g;
+  let last = 0;
+  let match;
+  while ((match = boundaryRe.exec(text)) !== null) {
+    const end = match.index + match[0].length;
+    const cleanText = text.slice(last, end).replace(/\s+/g, " ").trim();
+    if (cleanText) {
+      spans.push({ start: last, end, cleanText });
+    }
+    last = end;
+  }
+  if (last < text.length) {
+    const cleanText = text.slice(last).replace(/\s+/g, " ").trim();
+    if (cleanText) {
+      spans.push({ start: last, end: text.length, cleanText });
+    }
+  }
+  return spans;
+}
+
 function scoreSentences(text, dict) {
   return splitSentencesPreserve(text).map(rawSentence => {
     const words = rawSentence.match(/[A-Za-zÀ-ÿ'-]+/g) || [];
@@ -167,6 +189,7 @@ function resolveWithUiFallback(rawWord) {
 
 function renderAnnotatedText(rawText) {
   const sentClauseLists = splitSentences(rawText);
+  const sentenceSpans = buildSentenceSpans(rawText);
   const flatClauseWords = [];
 
   for (const clauses of sentClauseLists) {
@@ -183,27 +206,36 @@ function renderAnnotatedText(rawText) {
 
   const vocabMap = new Map();
   let ptr = 0;
+  let spanIdx = 0;
 
-  const html = rawText.replace(/[A-Za-zÀ-ÖØ-öø-ÿ]+(?:['’'-][A-Za-zÀ-ÖØ-öø-ÿ]+)*/g, token => {
-    const normToken = token.replace(/’/g, "'");
-    let sep = null;
-    if (ptr < flatClauseWords.length && flatClauseWords[ptr].word === normToken) {
-      sep = flatClauseWords[ptr].sep;
-      ptr++;
-    }
-
-    const resolved = sep ? sep.resolved : resolveWithUiFallback(token);
-    const vocabInfo = classifyResolvedEntry(resolved, token, dictionary, modelMeta);
-    const sepAttr = sep ? ` data-sep="${escapeHtml(sep.resolved.lemma)}"` : "";
-
-    if (vocabInfo) {
-      if (!vocabMap.has(vocabInfo.key)) {
-        vocabMap.set(vocabInfo.key, vocabInfo);
+  const html = rawText.replace(
+    /[A-Za-zÀ-ÖØ-öø-ÿ]+(?:['’'-][A-Za-zÀ-ÖØ-öø-ÿ]+)*/g,
+    (token, offset) => {
+      const normToken = token.replace(/’/g, "'");
+      let sep = null;
+      if (ptr < flatClauseWords.length && flatClauseWords[ptr].word === normToken) {
+        sep = flatClauseWords[ptr].sep;
+        ptr++;
       }
-      return `<span class="word-token hl hl-${vocabInfo.cssKey}" data-word="${escapeHtml(token)}" data-cefr-rank="${vocabInfo.cefrRank}"${sepAttr}>${escapeHtml(token)}</span>`;
+
+      while (spanIdx < sentenceSpans.length - 1 && offset >= sentenceSpans[spanIdx].end) {
+        spanIdx++;
+      }
+      const sourceSentence = sentenceSpans[spanIdx]?.cleanText || "";
+
+      const resolved = sep ? sep.resolved : resolveWithUiFallback(token);
+      const vocabInfo = classifyResolvedEntry(resolved, token, dictionary, modelMeta);
+      const sepAttr = sep ? ` data-sep="${escapeHtml(sep.resolved.lemma)}"` : "";
+
+      if (vocabInfo) {
+        if (!vocabMap.has(vocabInfo.key)) {
+          vocabMap.set(vocabInfo.key, { ...vocabInfo, sentence: sourceSentence });
+        }
+        return `<span class="word-token hl hl-${vocabInfo.cssKey}" data-word="${escapeHtml(token)}" data-cefr-rank="${vocabInfo.cefrRank}"${sepAttr}>${escapeHtml(token)}</span>`;
+      }
+      return `<span class="word-token" data-word="${escapeHtml(token)}"${sepAttr}>${escapeHtml(token)}</span>`;
     }
-    return `<span class="word-token" data-word="${escapeHtml(token)}"${sepAttr}>${escapeHtml(token)}</span>`;
-  });
+  );
 
   const vocabItems = Array.from(vocabMap.values()).sort((a, b) => a.sortRank - b.sortRank);
   return { annotatedHtml: html, vocabItems };
