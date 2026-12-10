@@ -20,7 +20,7 @@ DICT_PATH = "../web/dictionary.json"
 ONNX_OUT = "../web/leesniveau_model.onnx"
 META_OUT = "../web/model_meta.json"
 
-MODEL_VERSION = "1.6.3"
+MODEL_VERSION = "1.6.4"
 CEFR_ORDER = ["A1", "A2", "B1", "B2", "C1", "C2"]
 NT2_LEVELS = ["A1", "A2", "B1", "B2", "C1"]
 CEFR_MAP = {lvl: i for i, lvl in enumerate(CEFR_ORDER)}

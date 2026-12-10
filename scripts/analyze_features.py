@@ -3,6 +3,7 @@ import math
 import os
 import re
 import warnings
+from pathlib import Path
 import numpy as np
 import pandas as pd
 import xgboost as xgb
@@ -19,17 +20,19 @@ from sklearn.metrics import (
     recall_score,
 )
 from sklearn.model_selection import StratifiedKFold
-from sklearn.utils.class_weight import compute_sample_weight
 
 warnings.filterwarnings("ignore")
 
 DATA_PATH = "../data/local_elg_cefr_nl.json"
+EXTRA_DATA_PATH = "../data/extra_cefr_nl.json"
 DICT_PATH = "../web/dictionary.json"
 META_PATH = "../web/model_meta.json"
 LOG_DIR = "../logs"
 os.makedirs(LOG_DIR, exist_ok=True)
 
-MODEL_VERSION = "1.6.2"
+MODEL_VERSION = "1.6.4"
+SAMPLE_WEIGHT_POWER = 1.00
+
 CEFR_ORDER = ["A1", "A2", "B1", "B2", "C1", "C2"]
 CEFR_MAP = {lvl: i for i, lvl in enumerate(CEFR_ORDER)}
 
@@ -83,10 +86,17 @@ with open(DICT_PATH, "r", encoding="utf-8") as f:
     dictionary = json.load(f)
 
 df = pd.read_json(DATA_PATH)
-df = df.dropna(subset=["cefr_level", "text"])
 if "category" in df.columns:
     df = df[df["category"] == "reference"]
 
+if Path(EXTRA_DATA_PATH).exists():
+    extra_df = pd.read_json(EXTRA_DATA_PATH)
+    if "category" in extra_df.columns:
+        extra_df = extra_df[extra_df["category"] == "reference"]
+    print(f"   Merging {len(extra_df)} rows from {EXTRA_DATA_PATH}...")
+    df = pd.concat([df, extra_df], ignore_index=True)
+
+df = df.dropna(subset=["cefr_level", "text"]).copy()
 df["text"] = df["text"].str.strip()
 df["cefr_level"] = df["cefr_level"].str.replace("+", "", regex=False)
 df["target"] = df["cefr_level"].map(CEFR_MAP)
@@ -454,10 +464,28 @@ def fit_thresholds(y_true, raw_scores):
     def loss(t):
         if any(t[i] >= t[i + 1] for i in range(len(t) - 1)):
             return 1.0
-        return -cohen_kappa_score(y_true, apply_thresholds(raw_scores, t), weights="quadratic")
+        preds = apply_thresholds(raw_scores, t)
+        qwk = cohen_kappa_score(y_true, preds, weights="quadratic")
+        macro_rec = recall_score(y_true, preds, average="macro", zero_division=0)
+        return -(0.75 * qwk + 0.25 * macro_rec)
 
     res = minimize(loss, init, method="Nelder-Mead", options={"maxiter": 1000})
     return [round(float(x), 4) for x in res.x]
+
+
+def compute_sample_weights(y_arr: np.ndarray, power: float = 1.0) -> np.ndarray:
+    """Smoothed inverse-frequency sample weights normalized to mean 1.0."""
+    if power <= 0.0:
+        return np.ones(len(y_arr), dtype=np.float32)
+    classes, counts = np.unique(y_arr, return_counts=True)
+    n_samples = len(y_arr)
+    n_classes = len(classes)
+    class_weights = {
+        int(c): (n_samples / (n_classes * cnt)) ** power
+        for c, cnt in zip(classes, counts)
+    }
+    weights = np.array([class_weights[int(lbl)] for lbl in y_arr], dtype=np.float32)
+    return weights / weights.mean()
 
 
 def build_model():
@@ -502,8 +530,8 @@ for fold, (tr_idx, va_idx) in enumerate(skf.split(X, y), start=1):
     X_tr, X_va = X.iloc[tr_idx], X.iloc[va_idx]
     y_tr, y_va = y[tr_idx], y[va_idx]
 
-    sw_tr = np.sqrt(compute_sample_weight("balanced", y_tr))
-    sw_va = np.sqrt(compute_sample_weight("balanced", y_va))
+    sw_tr = compute_sample_weights(y_tr, power=SAMPLE_WEIGHT_POWER)
+    sw_va = compute_sample_weights(y_va, power=SAMPLE_WEIGHT_POWER)
 
     model = build_model()
     model.fit(
@@ -570,7 +598,7 @@ if os.path.exists(META_PATH):
 else:
     final_thresholds = fit_thresholds(y, oof_raw)
 
-sw_full = np.sqrt(compute_sample_weight("balanced", y))
+sw_full = compute_sample_weights(y, power=SAMPLE_WEIGHT_POWER)
 final_model = build_model()
 final_model.fit(X, y, sample_weight=sw_full)
 
