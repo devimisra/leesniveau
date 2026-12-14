@@ -4,12 +4,15 @@ import time
 import urllib.error
 import urllib.parse
 import urllib.request
-from pathlib import Path
 import pandas as pd
 
-EXISTING_DATA_PATH = Path("../data/local_elg_cefr_nl.json")
-EXTRA_OUT_PATH = Path("../data/extra_cefr_nl.json")
-DICT_PATH = Path("../web/dictionary.json")
+from nlp_features import (
+    DATA_PATH as EXISTING_DATA_PATH,
+    EXTRA_DATA_PATH as EXTRA_OUT_PATH,
+    WORD_RE,
+    _lookup_exact,
+    load_dictionary,
+)
 
 TARGET_COUNTS = {
     "A1": 60,
@@ -17,7 +20,6 @@ TARGET_COUNTS = {
     "C2": 60,
 }
 
-WORD_RE = re.compile(r"[A-Za-zÀ-ÖØ-öø-ÿ]+(?:['-][A-Za-zÀ-ÖØ-öø-ÿ]+)*")
 SENT_RE = re.compile(r"[.!?]+(?:\s+|$)")
 SENT_CHUNK_RE = re.compile(r"[^.!?]+[.!?]+")
 XML_NOISE_RE = re.compile(
@@ -162,21 +164,6 @@ def extract_passages_from_doc(
     return passages
 
 
-def lookup_word(dictionary: dict, word: str):
-    lower = word.lower().replace("’", "'")
-    entry = dictionary.get(lower)
-    if not entry:
-        return None
-    if isinstance(entry, list):
-        if entry[0] == "=":
-            base = dictionary.get(entry[1])
-            c = base[2] if isinstance(base, list) and base[2] is not None else entry[2]
-            z = base[1] if isinstance(base, list) and base[1] is not None else 0.0
-            return (z or 0.0, c)
-        return (entry[1] or 0.0, entry[2])
-    return (entry.get("z", 0.0), entry.get("c"))
-
-
 def measure_passage(text: str, dictionary: dict) -> dict | None:
     cleaned = re.sub(r"\s+", " ", text).strip()
     if (
@@ -201,13 +188,13 @@ def measure_passage(text: str, dictionary: dict) -> dict | None:
     b2_plus = 0
     oov = 0
     for idx, w in enumerate(words):
-        hit = lookup_word(dictionary, w)
+        hit = _lookup_exact(w.lower().replace("’", "'"), dictionary)
         if hit is None:
             if idx > 0 and w[0].isupper():
                 continue
             oov += 1
         else:
-            _, c = hit
+            _, _, _, c = hit
             if c is not None:
                 nt2_vals.append(c)
                 if c >= 3:
@@ -306,8 +293,7 @@ def collect_level(
 
 def main() -> None:
     print("1. Loading dictionary and existing training texts for deduplication...")
-    with open(DICT_PATH, "r", encoding="utf-8") as f:
-        dictionary = json.load(f)
+    dictionary = load_dictionary()
 
     existing_df = pd.read_json(EXISTING_DATA_PATH)
     seen_texts = set(existing_df["text"].dropna().str.strip().str.lower())
