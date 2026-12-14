@@ -12,7 +12,7 @@
   <link rel="icon" type="image/svg+xml" href="./icon.svg" />
   <link rel="icon" type="image/png" sizes="192x192" href="./icon-192.png" />
   <link rel="apple-touch-icon" sizes="192x192" href="./icon-192.png" />
-  <link rel="stylesheet" href="./style.css?v=1.6.19" />
+  <link rel="stylesheet" href="./style.css?v=1.6.20" />
   <script src="https://cdn.jsdelivr.net/npm/onnxruntime-web@1.19.2/dist/ort.min.js"></script>
 </head>
 <body>
@@ -53,7 +53,8 @@
       <div class="panel score-panel">
         <div class="score-header">
           <span id="levelBadge" class="level-badge level-b1">B1</span>
-          <span id="scoreText" class="score-meta">Score: 2.0 / 5.0</span>
+          <span id="levelDesc" class="level-desc">Intermediate</span>
+          <span id="scoreText" class="score-meta" hidden></span>
         </div>
 
         <div class="cefr-scale">
@@ -81,11 +82,11 @@
           </div>
           <div class="stat-card">
             <div id="a1a2Pct" class="stat-value">0%</div>
-            <div class="stat-label">A1–A2 Vocab</div>
+            <div class="stat-label">Basic words (A1–A2)</div>
           </div>
           <div class="stat-card">
             <div id="b2PlusPct" class="stat-value">0%</div>
-            <div class="stat-label">B2+ Vocab</div>
+            <div class="stat-label">Advanced words (B2+)</div>
           </div>
         </div>
 
@@ -104,50 +105,32 @@
       <div class="panel">
         <div class="panel-header">
           <h2>Annotated Text</h2>
-          <div class="legend">
-            <span class="badge badge-a1">A1</span>
-            <span class="badge badge-a2">A2</span>
-            <span class="badge badge-b1">B1</span>
-            <span class="badge badge-b2">B2</span>
-            <span class="badge badge-c1">C1</span>
-            <span class="badge badge-rare">Rare / Compound</span>
-          </div>
         </div>
 
         <div class="highlight-controls">
           <label class="level-picker">
             <span class="level-picker-label">Your level:</span>
             <select id="learnerLevelSelect" class="level-select" aria-label="Your current Dutch CEFR level">
-              <option value="0">Show all (A1+)</option>
+              <option value="0" selected>Show all (A1+)</option>
               <option value="1">A1 (focus A2+)</option>
-              <option value="2" selected>A2 (focus B1+)</option>
+              <option value="2">A2 (focus B1+)</option>
               <option value="3">B1 (focus B2+)</option>
               <option value="4">B2 (focus C1+)</option>
             </select>
           </label>
 
           <div id="vocabFilterBar" class="filter-bar" role="group" aria-label="Filter vocabulary by level">
-            <button type="button" class="filter-btn active" data-filter="all">Focus (B1+)</button>
-            <button type="button" class="filter-btn" data-filter="a1">A1</button>
-            <button type="button" class="filter-btn" data-filter="a2">A2</button>
-            <button type="button" class="filter-btn" data-filter="b1">B1</button>
-            <button type="button" class="filter-btn" data-filter="b2">B2</button>
-            <button type="button" class="filter-btn" data-filter="c1">C1</button>
-            <button type="button" class="filter-btn" data-filter="rare">Rare / Compound</button>
+            <button type="button" class="filter-btn active" data-filter="all">All (A1+)</button>
+            <button type="button" class="filter-btn" data-filter="a1"><span class="dot dot-a1"></span>A1</button>
+            <button type="button" class="filter-btn" data-filter="a2"><span class="dot dot-a2"></span>A2</button>
+            <button type="button" class="filter-btn" data-filter="b1"><span class="dot dot-b1"></span>B1</button>
+            <button type="button" class="filter-btn" data-filter="b2"><span class="dot dot-b2"></span>B2</button>
+            <button type="button" class="filter-btn" data-filter="c1"><span class="dot dot-c1"></span>C1</button>
+            <button type="button" class="filter-btn" data-filter="rare"><span class="dot dot-rare"></span>Rare / Compound</button>
           </div>
-
-          <button
-            id="heatmapToggleBtn"
-            type="button"
-            class="filter-btn heatmap-toggle-btn"
-            aria-pressed="false"
-            title="Highlight sentences harder than your selected Dutch level"
-          >
-            Sentence Heatmap: Off
-          </button>
         </div>
 
-        <p class="reader-hint">Click any word for its English meaning. Turn on Sentence Heatmap and hover over sentences to see their difficulty.</p>
+        <p class="reader-hint">Words matching your filter are highlighted by CEFR level. Click any word for its English meaning.</p>
         <div id="annotatedText" class="annotated-text"></div>
       </div>
 
@@ -177,6 +160,7 @@
           </div>
         </div>
 
+        <p class="reader-hint">Unique words matching your filter. Anki and CSV exports include definitions and original sentences.</p>
         <ul id="vocabList" class="vocab-list"></ul>
       </div>
     </section>
@@ -195,6 +179,6 @@
     <div id="popupDef" class="popup-def"></div>
   </div>
 
-  <script type="module" src="./app.js?v=1.6.19"></script>
+  <script type="module" src="./app.js?v=1.6.20"></script>
 </body>
 </html>

@@ -4,7 +4,6 @@ import {
   buildChunks,
   classifyResolvedEntry,
   findSeparableMatches,
-  resolveEntry,
   resolveWithUiFallback,
   splitCompound,
   applyThresholds,
@@ -12,12 +11,26 @@ import {
   scoreToBarPercent,
   escapeHtml,
   LONG_TEXT_WORD_LIMIT
-} from "./features.js?v=1.6.19";
+} from "./features.js?v=1.6.20";
 
 let dictionary = null;
 let modelMeta = null;
 
-const SENT_CEFR_LABELS = ["A1", "A2", "B1", "B2", "C1", "C2"];
+const CEFR_DESCRIPTIONS = {
+  A1: "Beginner",
+  A2: "Elementary",
+  B1: "Intermediate",
+  B2: "Upper-Intermediate",
+  C1: "Advanced",
+  C2: "Mastery"
+};
+
+const WORD_LEVEL_LABELS = ["A1", "A2", "B1", "B2", "C1"];
+
+function formatWordLevel(val) {
+  const idx = Math.max(0, Math.min(4, Math.round(val)));
+  return `${WORD_LEVEL_LABELS[idx]} (${val.toFixed(1)})`;
+}
 
 const EXPLAIN_SPECS = [
   {
@@ -35,20 +48,6 @@ const EXPLAIN_SPECS = [
     fmt: v => `${(v * 100).toFixed(1)}%`
   },
   {
-    key: "maas_a2",
-    idx: 5,
-    label: "Vocabulary variety (lower = more varied)",
-    higherIsHarder: false,
-    fmt: v => v.toFixed(3)
-  },
-  {
-    key: "p10_zipf",
-    idx: 6,
-    label: "Rarest words familiarity (higher = more common)",
-    higherIsHarder: false,
-    fmt: v => v.toFixed(2)
-  },
-  {
     key: "rare_word_ratio",
     idx: 7,
     label: "Uncommon words",
@@ -58,9 +57,9 @@ const EXPLAIN_SPECS = [
   {
     key: "nt2_mean_first",
     idx: 8,
-    label: "Average word level (0 = A1 … 4 = C1)",
+    label: "Average word level",
     higherIsHarder: true,
-    fmt: v => v.toFixed(2)
+    fmt: formatWordLevel
   }
 ];
 
@@ -71,86 +70,23 @@ function buildSentenceSpans(text) {
   let match;
   while ((match = boundaryRe.exec(text)) !== null) {
     const end = match.index + match[0].length;
-    const rawText = text.slice(last, end);
-    if (rawText) {
-      spans.push({
-        start: last,
-        end,
-        rawText,
-        cleanText: rawText.replace(/\s+/g, " ").trim()
-      });
+    const cleanText = text.slice(last, end).replace(/\s+/g, " ").trim();
+    if (cleanText) {
+      spans.push({ start: last, end, cleanText });
     }
     last = end;
   }
   if (last < text.length) {
-    const rawText = text.slice(last);
-    spans.push({
-      start: last,
-      end: text.length,
-      rawText,
-      cleanText: rawText.replace(/\s+/g, " ").trim()
-    });
+    const cleanText = text.slice(last).replace(/\s+/g, " ").trim();
+    if (cleanText) {
+      spans.push({ start: last, end: text.length, cleanText });
+    }
   }
   return spans;
 }
 
-function scoreSentences(sentenceSpans, dict) {
-  return sentenceSpans.map(span => {
-    const rawSentence = span.rawText;
-    const words = rawSentence.match(/[A-Za-zÀ-ÿ'-]+/g) || [];
-    const n = words.length;
-    if (n === 0) {
-      return { text: rawSentence, rank: 0, label: "A1", wordCount: 0, b2PlusCount: 0, info: "" };
-    }
-
-    let longWords = 0;
-    let cefrSum = 0;
-    let b2PlusCount = 0;
-    const zipfs = [];
-
-    for (const w of words) {
-      if (w.length >= 7) longWords++;
-      const entry = resolveEntry(dict, w);
-
-      if (entry) {
-        const z = typeof entry.z === "number" ? entry.z : 0;
-        const c = typeof entry.c === "number" ? entry.c : null;
-        if (z > 0) zipfs.push(z);
-        if (c !== null) {
-          cefrSum += c;
-          if (c >= 3) b2PlusCount++;
-        } else if (z > 0 && z < 4.0) {
-          cefrSum += 3.0;
-          b2PlusCount++;
-        } else {
-          cefrSum += 1.5;
-        }
-      } else {
-        cefrSum += 2.0;
-      }
-    }
-
-    const meanC = cefrSum / n;
-    zipfs.sort((a, b) => a - b);
-    const p10Zipf = zipfs.length ? zipfs[Math.floor(0.1 * (zipfs.length - 1))] : 4.5;
-
-    const raw =
-      0.15 +
-      0.045 * Math.max(0, Math.min(n, 35) - 6) +
-      1.65 * (longWords / n) +
-      1.65 * meanC +
-      2.40 * (b2PlusCount / n) +
-      Math.max(0, (4.0 - p10Zipf) * 0.25);
-
-    const rank = Math.max(0, Math.min(5, Math.round(raw)));
-    const label = SENT_CEFR_LABELS[rank];
-    const info = `Sentence: ${label} · ${n} words · ${b2PlusCount} B2+/Rare`;
-
-    return { text: rawSentence, rank, label, wordCount: n, b2PlusCount, info };
-  });
-}
-
-function renderAnnotatedText(rawText, sentClauseLists, sentenceSpans) {
+function renderAnnotatedText(rawText, sentClauseLists) {
+  const sentenceSpans = buildSentenceSpans(rawText);
   const flatClauseWords = [];
 
   for (const clauses of sentClauseLists) {
@@ -266,7 +202,7 @@ function formatEntryTag(entry, nt2Labels, extraLabel = null) {
 }
 
 function getWordLookupInfo(rawWord, sepLemma = null) {
-  const nt2Labels = modelMeta?.nt2_levels || ["A1", "A2", "B1", "B2", "C1"];
+  const nt2Labels = modelMeta?.nt2_levels || WORD_LEVEL_LABELS;
 
   if (sepLemma) {
     const sepResolved = resolveWithUiFallback(dictionary, sepLemma);
@@ -362,12 +298,13 @@ self.onmessage = event => {
 
     const predIdx = applyThresholds(finalScore, thresholds);
     const predLabel = labels[predIdx];
-    const borderlineNote = getBorderlineNote(finalScore, thresholds, labels);
+    const borderlineRaw = getBorderlineNote(finalScore, thresholds, labels);
+    const borderlineText = borderlineRaw
+      ? borderlineRaw.replace(/^\s*·\s*/, "").replace(/^b/, "B")
+      : "";
     const markerPercent = scoreToBarPercent(finalScore, thresholds);
-    const sentenceSpans = buildSentenceSpans(text);
-    const { annotatedHtml, vocabItems } = renderAnnotatedText(text, sentClauseLists, sentenceSpans);
+    const { annotatedHtml, vocabItems } = renderAnnotatedText(text, sentClauseLists);
     const whyDrivers = buildWhyThisLevel(overallExtraction.features, predLabel);
-    const sentences = scoreSentences(sentenceSpans, dictionary);
 
     self.postMessage({
       type: "ANALYZE_RESULT",
@@ -375,14 +312,14 @@ self.onmessage = event => {
       payload: {
         empty: false,
         predLabel,
-        scoreText: `Score: ${finalScore.toFixed(1)} / 5.0${borderlineNote}`,
+        levelDesc: CEFR_DESCRIPTIONS[predLabel] || "",
+        borderlineText,
         markerPercent,
         stats: overallExtraction.stats,
         chunkSummary,
         annotatedHtml,
         vocabItems,
-        whyDrivers,
-        sentences
+        whyDrivers
       }
     });
     return;

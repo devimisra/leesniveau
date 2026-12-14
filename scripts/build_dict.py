@@ -18,6 +18,27 @@ NT2_LEVELS = ["A1", "A2", "B1", "B2", "C1"]
 MAX_GLOSSES = 3
 MAX_DEF_CHARS = 115
 POS_PRIORITY = {"noun": 0, "adj": 1, "adv": 2, "verb": 3}
+CGN_TO_WIKT_POS = {
+    "N": ("noun",),
+    "ADJ": ("adj",),
+    "BW": ("adv",),
+    "WW": ("verb",),
+    "VNW": ("pron", "det"),
+    "VZ": ("prep",),
+    "VG": ("conj",),
+    "TW": ("num",),
+    "LID": ("article", "det"),
+    "TSW": ("intj",),
+}
+DEMOTED_SENSE_TAGS = {
+    "archaic",
+    "obsolete",
+    "dated",
+    "historical",
+    "rare",
+    "dialectal",
+    "proscribed",
+}
 FORM_OF_PREFIXES = (
     "plural of ",
     "inflection of ",
@@ -79,6 +100,9 @@ def is_redundant_gloss(candidate: str, existing: list[str]) -> bool:
             return True
         if cand_norm.startswith(prev_norm + " (") or prev_norm.startswith(cand_norm + " ("):
             return True
+        prev_parts = {p.strip() for p in prev_norm.split(",")}
+        if cand_norm in prev_parts:
+            return True
     return False
 
 
@@ -97,10 +121,45 @@ def format_gloss_list(glosses: list[str]) -> str:
             break
     return "; ".join(chosen)
 
+
 def main() -> None:
-    print("1. Pass 1: Reading Wiktionary entries...")
-    # Store (pos_rank, sub_clause_idx, sense_idx, gloss_text) so primary clauses of each sense lead
-    raw_defs: dict[str, list[tuple[int, int, int, str]]] = {}
+    print("1. Pass 1: Reading NT2Lex-CGN-v01.tsv (CEFR levels + POS frequencies)...")
+    nt2_freq: dict[str, list[float]] = {}
+    nt2_pos_freq: dict[str, dict[str, float]] = {}
+
+    with open(NT2_PATH, "r", encoding="utf-8") as f:
+        reader = csv.DictReader(f, delimiter="\t")
+        for row in reader:
+            word = (row.get("word") or "").strip().lower()
+            if not word or " " in word or "[" in word or not any(ch.isalpha() for ch in word):
+                continue
+            if word not in nt2_freq:
+                nt2_freq[word] = [0.0] * 5
+
+            row_total = 0.0
+            for i, lvl in enumerate(NT2_LEVELS):
+                fv = parse_num(row.get(f"F@{lvl}"))
+                nt2_freq[word][i] += fv
+                row_total += fv
+
+            if row_total > 0:
+                cgn_head = (row.get("tag") or "").split("(", 1)[0].strip().upper()
+                wikt_poses = CGN_TO_WIKT_POS.get(cgn_head, ())
+                if wikt_poses:
+                    pos_bucket = nt2_pos_freq.setdefault(word, {})
+                    for wp in wikt_poses:
+                        pos_bucket[wp] = pos_bucket.get(wp, 0.0) + row_total
+
+    nt2_first = {
+        word: next(i for i, fv in enumerate(freqs) if fv > 0)
+        for word, freqs in nt2_freq.items()
+        if sum(freqs) > 0
+    }
+    print(f"   Extracted {len(nt2_first)} single-word NT2Lex lemmas.")
+
+    print("2. Pass 2: Reading Wiktionary entries...")
+    # Store (pos_str, is_demoted, sub_clause_idx, sense_idx, gloss_text)
+    raw_defs: dict[str, list[tuple[str, int, int, int, str]]] = {}
     lemma_links: dict[str, list[str]] = {}
 
     with open(WIKT_PATH, "r", encoding="utf-8") as f:
@@ -113,8 +172,10 @@ def main() -> None:
             if not any(ch.isalpha() for ch in word):
                 continue
 
-            pos_rank = POS_PRIORITY.get(data.get("pos", ""), 4)
-            pos_sense_count = sum(1 for item in raw_defs.get(word, []) if item[0] == pos_rank and item[1] == 0)
+            pos_str = (data.get("pos") or "").strip().lower()
+            pos_sense_count = sum(
+                1 for item in raw_defs.get(word, []) if item[0] == pos_str and item[2] == 0
+            )
 
             for sense in data.get("senses", []):
                 form_of = sense.get("form_of") or sense.get("alt_of")
@@ -126,7 +187,7 @@ def main() -> None:
                         targets = lemma_links.setdefault(word, [])
                         if target not in targets:
                             targets.append(target)
-                elif glosses and pos_sense_count < MAX_GLOSSES:
+                elif glosses and pos_sense_count < MAX_GLOSSES * 2:
                     raw_text = glosses[0].strip()
                     if not raw_text or raw_text.endswith(":"):
                         continue
@@ -140,27 +201,45 @@ def main() -> None:
                     cleaned = clean_gloss(raw_text)
                     if not cleaned:
                         continue
+                    tags = {t.lower() for t in (sense.get("tags") or []) if isinstance(t, str)}
+                    is_demoted = 1 if (tags & DEMOTED_SENSE_TAGS) else 0
+
                     bucket = raw_defs.setdefault(word, [])
-                    existing_texts = [g for _, _, _, g in bucket]
+                    existing_texts = [g for _, _, _, _, g in bucket]
                     clauses = split_gloss_clauses(cleaned)
                     if not is_redundant_gloss(clauses[0], existing_texts):
                         for sub_idx, clause in enumerate(clauses):
                             if not is_redundant_gloss(clause, existing_texts):
-                                bucket.append((pos_rank, sub_idx, pos_sense_count, clause))
+                                bucket.append((pos_str, is_demoted, sub_idx, pos_sense_count, clause))
                                 existing_texts.append(clause)
                         pos_sense_count += 1
 
     base_defs = {}
-    min_pos_by_word = {}
+    primary_pos_by_word = {}
     for word, g_list in raw_defs.items():
-        ordered = sorted(g_list, key=lambda x: (x[0], x[1], x[2]))
-        min_pos_by_word[word] = ordered[0][0]
-        formatted = format_gloss_list([g for _, _, _, g in ordered])
+        word_nt2_pos = nt2_pos_freq.get(word, {})
+        has_nt2_pos = bool(word_nt2_pos)
+
+        def sense_sort_key(item):
+            pos_str, is_demoted, sub_idx, sense_idx, _ = item
+            pos_freq = word_nt2_pos.get(pos_str, 0.0)
+            nt2_unattested = 0 if (not has_nt2_pos or pos_freq > 0) else 1
+            return (
+                is_demoted,
+                nt2_unattested,
+                -pos_freq,
+                POS_PRIORITY.get(pos_str, 4),
+                sub_idx,
+                sense_idx,
+            )
+
+        ordered = sorted(g_list, key=sense_sort_key)
+        primary_pos_by_word[word] = ordered[0][0]
+        formatted = format_gloss_list([g for _, _, _, _, g in ordered])
         if formatted:
             base_defs[word] = formatted
 
     print(f"   Found {len(base_defs)} base lemmas and {len(lemma_links)} words with inflection links.")
-
 
     def resolve_base(start_word, first_target):
         seen = {start_word}
@@ -170,16 +249,15 @@ def main() -> None:
             curr = lemma_links[curr][0]
         return curr if (curr in base_defs and curr != start_word) else None
 
-
-    # Merge noun/adj base glosses into homographs that also have verb entries (e.g., kosten = noun pl. of kost + verb)
+    # Merge noun/adj base glosses into verb homographs (e.g., kosten = noun pl. of kost + verb)
     homograph_merged = 0
     for word, targets in lemma_links.items():
-        if word not in base_defs or min_pos_by_word.get(word, 4) == 0:
+        if word not in base_defs or primary_pos_by_word.get(word) != "verb":
             continue
         extra_glosses = []
         for target in targets:
             base_t = target if target in base_defs else resolve_base(word, target)
-            if base_t and min_pos_by_word.get(base_t, 4) < min_pos_by_word[word]:
+            if base_t and primary_pos_by_word.get(base_t) in {"noun", "adj"}:
                 primary_base_gloss = base_defs[base_t].split("; ")[0]
                 if primary_base_gloss:
                     extra_glosses.append(primary_base_gloss)
@@ -188,27 +266,7 @@ def main() -> None:
             base_defs[word] = format_gloss_list(combined)
             homograph_merged += 1
 
-    print(f"   Merged nominal/adjectival homograph glosses into {homograph_merged} lemmas.")
-
-    print("2. Pass 2: Reading NT2Lex-CGN-v01.tsv (first-appearance CEFR levels)...")
-    nt2_freq = {}
-    with open(NT2_PATH, "r", encoding="utf-8") as f:
-        reader = csv.DictReader(f, delimiter="\t")
-        for row in reader:
-            word = (row.get("word") or "").strip().lower()
-            if not word or " " in word or "[" in word or not any(ch.isalpha() for ch in word):
-                continue
-            if word not in nt2_freq:
-                nt2_freq[word] = [0.0] * 5
-            for i, lvl in enumerate(NT2_LEVELS):
-                nt2_freq[word][i] += parse_num(row.get(f"F@{lvl}"))
-
-    nt2_first = {
-        word: next(i for i, fv in enumerate(freqs) if fv > 0)
-        for word, freqs in nt2_freq.items()
-        if sum(freqs) > 0
-    }
-    print(f"   Extracted {len(nt2_first)} single-word NT2Lex lemmas.")
+    print(f"   Merged nominal/adjectival homograph glosses into {homograph_merged} verb lemmas.")
 
     print("3. Merging definitions, Zipf scores, lemma pointers, and homograph-safe NT2Lex levels...")
     mini_dict = {}
@@ -247,7 +305,6 @@ def main() -> None:
     upgraded, ptr_updated = enrich_dictionary(mini_dict)
     print(f"   Upgraded {upgraded} canonical lemmas and {ptr_updated} inflection pointers.")
 
-
     def is_valid_tuple(val):
         if not isinstance(val, list) or len(val) != 3:
             return False
@@ -266,7 +323,6 @@ def main() -> None:
             and (c is None or isinstance(c, int))
         )
 
-
     assert all(is_valid_tuple(v) for v in mini_dict.values()), "Invalid tuple detected in dictionary!"
 
     for check_word in ("meer", "was", "kan", "wil"):
@@ -276,7 +332,7 @@ def main() -> None:
         z_val = entry[1] if entry and len(entry) == 3 else None
         print(f"   Homograph check '{check_word}': level={lvl}, z={z_val}")
 
-    for check_word in ("kabinet", "regel", "kosten", "weerbaarheid", "beleidsmaker"):
+    for check_word in ("eerder", "kabinet", "regel", "kosten", "weerbaarheid", "beleidsmaker"):
         entry = mini_dict.get(check_word)
         d_val = entry[0] if entry and len(entry) == 3 else None
         c_val = entry[2] if entry and len(entry) == 3 else None

@@ -9,7 +9,6 @@
 2. **Choose your current Dutch level** (`A1`–`B2`) to focus highlights on words slightly above your level, or filter by a specific CEFR band.
 3. **Read and study:**
    - **Click any word** for its English translation, Dutch base form (lemma), and frequency—including inflected words, separable verbs (`stelde … uit` → `uitstellen`), and unlisted compounds (`industriestrategie` → `industrie + strategie`).
-   - Toggle **Sentence Heatmap** to spot the hardest sentences in a passage.
    - Click **Export Anki (`.tsv`)** or **Export CSV** to save your filtered study words along with their definitions and example sentences from the text.
 
 ## Run Locally
@@ -53,7 +52,7 @@ python scripts/analyze_features.py     # Regenerate 5-fold CV metrics, SHAP plot
 <summary><strong>Under the Hood: Architecture, Feature Engineering & 5-Fold CV Benchmarks</strong></summary>
 
 ### Technical Highlights
-- **100% Client-Side Inference & Installable Offline PWA:** Extracts 11 deterministic syntactic and lexical features in vanilla JavaScript with bit-exact parity against Python training, runs a compact `XGBRegressor` ONNX model via WebAssembly (`onnxruntime-web`), offloads passage annotation to a Web Worker, and supports standalone PWA installation (`manifest.json`, SVG/PNG icons) with a hybrid network-first / cache-first Service Worker (`v1.6.19`).
+- **100% Client-Side Inference & Installable Offline PWA:** Extracts 11 deterministic syntactic and lexical features in vanilla JavaScript with bit-exact parity against Python training, runs a compact `XGBRegressor` ONNX model via WebAssembly (`onnxruntime-web`), offloads passage annotation to a Web Worker, and supports standalone PWA installation (`manifest.json`, SVG/PNG icons) with a hybrid network-first / cache-first Service Worker (`v1.6.20`).
 - **L2 Curriculum + Native Frequency Signals:** Combines **NT2Lex** textbook CEFR levels (Tack et al., 2018) with multi-sense **Wiktionary** glosses (`kaikki.org`), clause-level separable-verb (`scheidbare werkwoorden`) reconstruction, compound constituent Zipf decomposition, and `wordfreq` Zipf scores.
 - **Long-Text Section Grading:** Protects common Dutch abbreviations (`o.a.`, `bijv.`, `d.w.z.`) and chunks passages exceeding 350 words into ~200-word sections, reporting per-section CEFR badges alongside a word-weighted overall score.
 
@@ -85,7 +84,7 @@ Evaluated on 1,099 deduplicated CEFR-graded Dutch reference texts (`929` from `l
 ├── web/                  # Static production bundle (deployed to GitHub Pages)
 │   ├── index.html
 │   ├── style.css
-│   ├── app.js            # UI controller, batched ONNX WASM inference, sentence heatmap & Anki/CSV export
+│   ├── app.js            # UI controller, batched ONNX WASM inference & Anki/CSV export
 │   ├── features.js       # Shared Dutch tokenizer, separable-verb & compound engine, 11-feature extractor
 │   ├── worker.js         # Off-main-thread Web Worker for token annotation, sentence scoring & lookups
 │   ├── sw.js             # Hybrid network-first / cache-first PWA Service Worker
