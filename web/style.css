@@ -618,3 +618,25 @@ button,
   color: var(--muted);
   text-align: center;
 }
+
+.level-picker {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+}
+
+.level-picker-label {
+  font-size: 0.82rem;
+  font-weight: 600;
+  color: var(--muted);
+}
+
+.reader-hint {
+  margin: 0 0 10px;
+  font-size: 0.82rem;
+  color: var(--muted);
+}
+
+.footer-version {
+  opacity: 0.85;
+}

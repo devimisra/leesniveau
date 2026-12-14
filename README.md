@@ -1,18 +1,64 @@
-# LeesNiveau — Zero-Backend Dutch CEFR Readability Grader
+# LeesNiveau — Dutch Reading-Level Checker & Vocabulary Helper
 
-**[Try the Live App](https://devimisra.github.io/leesniveau/)** · 100% client-side (no text leaves your browser)
+**[Open the Live App](https://devimisra.github.io/leesniveau/)** · Free, private, and works offline (your text never leaves your browser)
 
-**LeesNiveau** estimates the CEFR reading level (**A1–C2**) of Dutch text entirely in the browser using **WebAssembly (ONNX Runtime Web)**, a dedicated **Web Worker**, and a 128k-entry client-side lexical dictionary—no backend server, API keys, or external NLP runtime required.
+**LeesNiveau** estimates the CEFR reading level (**A1–C2**) of any Dutch text and highlights the vocabulary worth studying for your level.
 
-## Key Features
-- **100% Client-Side Inference & Installable Offline PWA:** Extracts 11 deterministic syntactic and lexical features in vanilla JavaScript with bit-exact parity against Python training, runs a compact `XGBRegressor` ONNX model locally, offloads annotation to a Web Worker, and supports standalone installation (`manifest.json`, SVG/PNG icons) with a hybrid network-first / cache-first Service Worker (`v1.6.16`).
-- **L2 Curriculum + Native Frequency Signals:** Combines **NT2Lex** textbook CEFR levels (Tack et al., 2018) with multi-sense **Wiktionary** glosses (`kaikki.org`), separable-verb (`scheidbare werkwoorden`) clause reconstruction, compound constituent Zipf decomposition, and `wordfreq` Zipf scores.
-- **Explainable Predictions ("Why this level?"):** Compares the passage's sentence length, long-word ratio, length-invariant Maas lexical repetition ($a^2$), Zipf tail frequency, and mean NT2Lex level against empirical medians and interquartile ranges (`p25–p75`) for the predicted CEFR band, alongside borderline boundary detection (`±0.15`).
-- **Interactive Reader, Sentence Heatmap & `i + 1` Vocabulary Study:** Click any word for a floating definition tooltip (resolving inflections, separable verbs, and unlisted compounds like `industriestrategie` → `industrie + strategie`), set your target CEFR level (`A1`–`B2`) or filter individual **A1–C1** and **Rare / Compound** bands, toggle the **Sentence Heatmap** overlay to spot sentences `+1` or `+2+` levels above your target, upload `.txt` / `.md` / `.srt` files, and export focused study decks to **Anki (`.tsv`)** or **`.csv`**.
-- **Long-Text Section Grading:** Protects common Dutch abbreviations (`o.a.`, `bijv.`, `d.w.z.`) and chunks texts exceeding 350 words into ~200-word sections—displaying per-section CEFR badges alongside a word-weighted overall grade.
+## How to Use
+1. **Paste Dutch text** (an article, email, book excerpt, or homework) or drag & drop a `.txt`, `.md`, or `.srt` subtitle file—or click one of the built-in samples.
+2. **Choose your current Dutch level** (`A1`–`B2`) to focus highlights on words slightly above your level, or filter by a specific CEFR band.
+3. **Read and study:**
+   - **Click any word** for its English translation, Dutch base form (lemma), and frequency—including inflected words, separable verbs (`stelde … uit` → `uitstellen`), and unlisted compounds (`industriestrategie` → `industrie + strategie`).
+   - Toggle **Sentence Heatmap** to spot the hardest sentences in a passage.
+   - Click **Export Anki (`.tsv`)** or **Export CSV** to save your filtered study words along with their definitions and example sentences from the text.
 
-## Modeling & Diagnostic Highlights
-Evaluated via 5-fold Stratified Cross-Validation on 1,099 deduplicated CEFR-graded Dutch reference texts (`929` from `local_elg_cefr_nl` after collapsing duplicates and filtering contradictory multi-band labels, plus `170` verified `A1`/`C1`/`C2` tail-class passages in `extra_cefr_nl`):
+## Run Locally
+
+### Option A: Just Run the Web App (No Installs Needed)
+The web app runs 100% in the browser—no packages or virtual environment required:
+
+```bash
+git clone https://github.com/devimisra/leesniveau.git
+cd leesniveau
+python3 -m http.server 8000 -d web
+```
+
+Then open [http://localhost:8000](http://localhost:8000) in your browser. Press `Ctrl + C` in the terminal to stop the server.
+
+### Option B: Run Tests or Retrain the Model (Developers)
+Requires Python 3.10+ and Node.js (for the Python ↔ JavaScript parity test):
+
+```bash
+python3 -m venv .venv
+source .venv/bin/activate          # Windows: .venv\Scripts\activate
+pip install -r requirements.txt
+
+pytest -v                          # Verify Python ↔ JS parity, ONNX inference, dictionary & cache lockstep
+python scripts/verify_presets.py   # Verify built-in A2/B2/C1 sample presets stay inside their CEFR bands
+```
+
+To retrain the model or regenerate the 5-fold CV diagnostic charts (`logs/*.png`):
+
+```bash
+pip install -r requirements-train.txt
+python scripts/download_data.py        # Fetch ELG Dutch CEFR corpus into data/
+python scripts/build_extra_corpus.py   # Fetch verified A1/C1/C2 tail passages into data/
+python scripts/train_model.py          # Train XGBRegressor & export web/leesniveau_model.onnx
+python scripts/analyze_features.py     # Regenerate 5-fold CV metrics, SHAP plots & error audit
+```
+
+---
+
+<details>
+<summary><strong>Under the Hood: Architecture, Feature Engineering & 5-Fold CV Benchmarks</strong></summary>
+
+### Technical Highlights
+- **100% Client-Side Inference & Installable Offline PWA:** Extracts 11 deterministic syntactic and lexical features in vanilla JavaScript with bit-exact parity against Python training, runs a compact `XGBRegressor` ONNX model via WebAssembly (`onnxruntime-web`), offloads passage annotation to a Web Worker, and supports standalone PWA installation (`manifest.json`, SVG/PNG icons) with a hybrid network-first / cache-first Service Worker (`v1.6.17`).
+- **L2 Curriculum + Native Frequency Signals:** Combines **NT2Lex** textbook CEFR levels (Tack et al., 2018) with multi-sense **Wiktionary** glosses (`kaikki.org`), clause-level separable-verb (`scheidbare werkwoorden`) reconstruction, compound constituent Zipf decomposition, and `wordfreq` Zipf scores.
+- **Long-Text Section Grading:** Protects common Dutch abbreviations (`o.a.`, `bijv.`, `d.w.z.`) and chunks passages exceeding 350 words into ~200-word sections, reporting per-section CEFR badges alongside a word-weighted overall score.
+
+### 5-Fold Stratified Cross-Validation Benchmarks
+Evaluated on 1,099 deduplicated CEFR-graded Dutch reference texts (`929` from `local_elg_cefr_nl` after collapsing duplicates and dropping contradictory multi-band labels, plus `170` verified `A1`/`C1`/`C2` tail passages in `extra_cefr_nl`):
 
 | Model Configuration | 5-Fold QWK | Adj(±1) | Macro Recall | Notes |
 | :--- | :---: | :---: | :---: | :--- |
@@ -26,42 +72,35 @@ Evaluated via 5-fold Stratified Cross-Validation on 1,099 deduplicated CEFR-grad
 | `XGBRegressor` (11 features, 200 trees, `v1.6.3`) | 0.624 | 96.2% | 48.9% | Macro-Recall-aware cutpoints (`[0.52, 1.59, 2.59, 3.21, 4.07]`) boosting C2 recall to 42% (`Exact 53.5%`, `MAE 0.504`) |
 | **Current `XGBRegressor` (11 features, 200 trees, `v1.6.4`)** | **0.810** | **96.2%** | **58.9%** | **Expanded 1,099-text corpus (`+170` A1/C1/C2 passages) + inverse-frequency weights (`p=1.0`) & Macro-Recall cutpoints (`Exact 55.1%`, `MAE 0.487`; `30–80w` MAE `0.376`)** |
 
-- **Feature & Corpus Evolution (`v1.5.1` → `v1.6.4`):** Out-of-fold SHAP analysis (`logs/shap_beeswarm.png`) showed that raw `ttr` had an inverted negative slope because A1 training texts are shorter (~97 words vs. ~210 words for A2–C2), while correlated ratios (`nt2_b2plus_ratio`, `avg_zipf`) acted as fragile cancellation terms. Capping trees at 200 (matching the validation RMSE plateau in `logs/learning_curves.png`), adding clause-level separable verb reconstruction, and splitting `nt2_oov_ratio` into `rare_nt2_oov_ratio` and `common_nt2_oov_ratio` stabilized paragraph-level scoring. In **`v1.6.0`–`v1.6.4`**, four upgrades eliminate short-snippet length bias and tail under-prediction:
-  1. **Maas Index ($a^2 = \frac{\log N - \log V}{\log^2 N}$):** Replaces Guiraud TTR ($V / \sqrt{N}$), removing the $\sqrt{N}$ diversity ceiling on dense 30–60 word snippets.
-  2. **Compound Constituent Zipf Frequency:** Feeds `splitCompound` minimum constituent Zipf scores into `validZipf` so unlisted Dutch compounds (`industriestrategie`, `toeleveringsketens`) register in `p10_zipf` and `rare_word_ratio`.
-  3. **Proper-Noun OOV Guard:** Excludes unlisted mid-sentence capitalized tokens (`Den`, `Haag`) from `rare_nt2_oov_ratio` so names and places do not inflate lexical difficulty.
-  4. **Tail-Class Corpus Expansion & Inverse-Frequency Weighting (`v1.6.4`):** Supplements the 929 ELG texts with 170 verified tail passages (`+60` A1, `+50` C1, `+60` C2) and normalized inverse-frequency sample weights (`p=1.0`), lifting tail recall to **75% (A1) / 64% (C1) / 68% (C2)** and cutting `30–80w` short-text MAE to **0.376**.
+- **Key Modeling Upgrades (`v1.6.0` → `v1.6.4`):**
+  1. **Maas Index ($a^2 = \frac{\log N - \log V}{\log^2 N}$):** Replaces Guiraud TTR ($V / \sqrt{N}$), removing the $\sqrt{N}$ length bias on short 30–80 word snippets.
+  2. **Compound Constituent Zipf Lookup:** Feeds `splitCompound` minimum constituent Zipf scores into `p10_zipf` and `rare_word_ratio`.
+  3. **Proper-Noun OOV Guard:** Excludes unlisted mid-sentence capitalized tokens (`Den`, `Haag`) from `rare_nt2_oov_ratio`.
+  4. **Tail-Class Expansion & Inverse-Frequency Weighting (`v1.6.4`):** Supplements the 929 ELG texts with 170 verified tail passages (`+60` A1, `+50` C1, `+60` C2) and normalized inverse-frequency sample weights (`p=1.0`), lifting tail recall to **75% (A1) / 64% (C1) / 68% (C2)** and cutting `30–80w` MAE to **0.376**.
 
 ![OOF SHAP Beeswarm](logs/shap_beeswarm.png)
 
-## Project Structure
+### Project Structure
 ```text
 ├── web/                  # Static production bundle (deployed to GitHub Pages)
 │   ├── index.html
 │   ├── style.css
 │   ├── app.js            # UI controller, batched ONNX WASM inference, sentence heatmap & Anki/CSV export
 │   ├── features.js       # Shared Dutch tokenizer, separable-verb & compound engine, 11-feature extractor
-│   ├── worker.js         # Off-main-thread Web Worker for token annotation, sentence scoring, IQR breakdown & lookups
+│   ├── worker.js         # Off-main-thread Web Worker for token annotation, sentence scoring & lookups
 │   ├── sw.js             # Hybrid network-first / cache-first PWA Service Worker
 │   ├── manifest.json     # Standalone PWA install metadata
 │   ├── icon.svg          # Vector app icon (plus icon-192.png & icon-512.png)
 │   ├── dictionary.json   # 128,713 compressed lemma/inflection tuples, multi-sense glosses, Zipf & NT2Lex levels
 │   ├── leesniveau_model.onnx
 │   └── model_meta.json   # Calibrated thresholds, feature importances & per-CEFR [p25, p50, p75] profiles
-├── scripts/              # Offline dictionary build, benchmarking, SHAP analysis, error audit & ONNX export
-├── tests/                # Pytest Python ↔ Node.js parity, homograph & dictionary integrity suite (CI gate)
+├── scripts/              # Shared NLP/modeling modules, dictionary builders, SHAP diagnostics & ONNX export
+├── tests/                # Pytest Python ↔ Node.js parity, homograph, dictionary & version-lockstep suite
 ├── logs/                 # 5-fold CV learning curves, confusion matrix, SHAP plots & error audit
 └── .github/workflows/    # Automated pytest gate and GitHub Pages deployment
 ```
 
-## Local Development & Testing
-```bash
-conda activate dutch_tool
-pytest -v                               # Verify Python ↔ JS parity, ONNX inference, dictionary & cache lockstep
-python scripts/verify_presets.py        # Verify built-in A2/B2/C1 sample presets stay inside their CEFR bands
-python scripts/analyze_features.py      # Regenerate 5-fold CV metrics & logs/*.png diagnostic plots
-python -m http.server 8000 -d web       # Serve locally at http://localhost:8000
-```
+</details>
 
 ## License & Data Attributions
 

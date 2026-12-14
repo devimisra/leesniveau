@@ -5,13 +5,14 @@ import {
   classifyResolvedEntry,
   findSeparableMatches,
   resolveEntry,
-  resolveInflectedUi,
+  resolveWithUiFallback,
   splitCompound,
   applyThresholds,
   getBorderlineNote,
   scoreToBarPercent,
+  escapeHtml,
   LONG_TEXT_WORD_LIMIT
-} from "./features.js?v=1.6.16";
+} from "./features.js?v=1.6.17";
 
 let dictionary = null;
 let modelMeta = null;
@@ -22,55 +23,46 @@ const EXPLAIN_SPECS = [
   {
     key: "avg_sent_len",
     idx: 0,
-    label: "Sentence length",
+    label: "Average sentence length",
     higherIsHarder: true,
     fmt: v => `${v.toFixed(1)} words`
   },
   {
     key: "long_word_ratio",
     idx: 4,
-    label: "Long words (10+ chars)",
+    label: "Long words (10+ letters)",
     higherIsHarder: true,
     fmt: v => `${(v * 100).toFixed(1)}%`
   },
   {
     key: "maas_a2",
     idx: 5,
-    label: "Lexical repetition (Maas a² · lower = richer)",
+    label: "Vocabulary variety (lower = more varied)",
     higherIsHarder: false,
-    fmt: v => v.toFixed(4)
+    fmt: v => v.toFixed(3)
   },
   {
     key: "p10_zipf",
     idx: 6,
-    label: "10th-percentile Zipf freq",
+    label: "Rarest words familiarity (higher = more common)",
     higherIsHarder: false,
     fmt: v => v.toFixed(2)
   },
   {
     key: "rare_word_ratio",
     idx: 7,
-    label: "Low-frequency words (Zipf < 4)",
+    label: "Uncommon words",
     higherIsHarder: true,
     fmt: v => `${(v * 100).toFixed(1)}%`
   },
   {
     key: "nt2_mean_first",
     idx: 8,
-    label: "Mean NT2Lex word level (0=A1 .. 4=C1)",
+    label: "Average word level (0 = A1 … 4 = C1)",
     higherIsHarder: true,
     fmt: v => v.toFixed(2)
   }
 ];
-
-function escapeHtml(str) {
-  return String(str)
-    .replace(/&/g, "&amp;")
-    .replace(/</g, "&lt;")
-    .replace(/>/g, "&gt;")
-    .replace(/"/g, "&quot;")
-    .replace(/'/g, "&#39;");
-}
 
 function buildSentenceSpans(text) {
   const spans = [];
@@ -158,21 +150,6 @@ function scoreSentences(sentenceSpans, dict) {
   });
 }
 
-function resolveWithUiFallback(rawWord) {
-  const direct = resolveEntry(dictionary, rawWord);
-  if (direct && direct.d) return direct;
-
-  const inflected = resolveInflectedUi(dictionary, rawWord);
-  if (inflected && inflected.d) {
-    return {
-      ...inflected,
-      c: inflected.c !== null && inflected.c !== undefined ? inflected.c : (direct?.c ?? null)
-    };
-  }
-
-  return direct;
-}
-
 function renderAnnotatedText(rawText, sentClauseLists, sentenceSpans) {
   const flatClauseWords = [];
 
@@ -193,7 +170,7 @@ function renderAnnotatedText(rawText, sentClauseLists, sentenceSpans) {
   let spanIdx = 0;
 
   const html = rawText.replace(
-    /[A-Za-zÀ-ÖØ-öø-ÿ]+(?:['’'-][A-Za-zÀ-ÖØ-öø-ÿ]+)*/g,
+    /[A-Za-zÀ-ÖØ-öø-ÿ]+(?:['’-][A-Za-zÀ-ÖØ-öø-ÿ]+)*/g,
     (token, offset) => {
       const normToken = token.replace(/’/g, "'");
       let sep = null;
@@ -207,7 +184,7 @@ function renderAnnotatedText(rawText, sentClauseLists, sentenceSpans) {
       }
       const sourceSentence = sentenceSpans[spanIdx]?.cleanText || "";
 
-      const resolved = sep ? sep.resolved : resolveWithUiFallback(token);
+      const resolved = sep ? sep.resolved : resolveWithUiFallback(dictionary, token);
       const vocabInfo = classifyResolvedEntry(resolved, token, dictionary, modelMeta);
       const sepAttr = sep ? ` data-sep="${escapeHtml(sep.resolved.lemma)}"` : "";
 
@@ -241,10 +218,16 @@ function buildWhyThisLevel(features, predLabel) {
     let statusLabel = `Typical for ${predLabel}`;
     if (val < p25) {
       status = spec.higherIsHarder ? "easier" : "harder";
-      statusLabel = spec.higherIsHarder ? `Below ${predLabel} range` : `Harder than typical ${predLabel}`;
+      statusLabel =
+        status === "easier"
+          ? `Easier than typical ${predLabel}`
+          : `Harder than typical ${predLabel}`;
     } else if (val > p75) {
       status = spec.higherIsHarder ? "harder" : "easier";
-      statusLabel = spec.higherIsHarder ? `Above ${predLabel} range` : `Easier than typical ${predLabel}`;
+      statusLabel =
+        status === "harder"
+          ? `Harder than typical ${predLabel}`
+          : `Easier than typical ${predLabel}`;
     }
 
     return {
@@ -262,13 +245,23 @@ function buildWhyThisLevel(features, predLabel) {
     .sort((a, b) => b.importance - a.importance);
 }
 
+function describeFrequency(zipf) {
+  if (typeof zipf !== "number" || zipf <= 0) return null;
+  if (zipf >= 5.5) return "Very common";
+  if (zipf >= 4.5) return "Common";
+  if (zipf >= 4.0) return "Fairly common";
+  if (zipf >= 3.0) return "Uncommon";
+  return "Rare";
+}
+
 function formatEntryTag(entry, nt2Labels, extraLabel = null) {
   const lvl = entry.c !== null && entry.c !== undefined ? nt2Labels[entry.c] : null;
+  const freqLabel = describeFrequency(entry.z);
   const parts = [];
   if (lvl) parts.push(lvl);
   if (extraLabel) parts.push(extraLabel);
-  if (entry.z > 0) parts.push(`Zipf ${entry.z}`);
-  if (!parts.length) parts.push("Lexical entry");
+  if (freqLabel) parts.push(freqLabel);
+  if (!parts.length) parts.push("Dictionary entry");
   return parts.join(" · ");
 }
 
@@ -276,12 +269,12 @@ function getWordLookupInfo(rawWord, sepLemma = null) {
   const nt2Labels = modelMeta?.nt2_levels || ["A1", "A2", "B1", "B2", "C1"];
 
   if (sepLemma) {
-    const sepResolved = resolveWithUiFallback(sepLemma);
+    const sepResolved = resolveWithUiFallback(dictionary, sepLemma);
     if (sepResolved) {
       const meaning =
         sepResolved.d ||
         splitCompound(dictionary, sepLemma)?.d ||
-        "NT2Lex verb (no English gloss available)";
+        "In Dutch curriculum (no English translation yet)";
       return {
         lemma: sepResolved.lemma,
         tag: formatEntryTag(sepResolved, nt2Labels, "separable verb"),
@@ -290,7 +283,7 @@ function getWordLookupInfo(rawWord, sepLemma = null) {
     }
   }
 
-  const resolved = resolveWithUiFallback(rawWord);
+  const resolved = resolveWithUiFallback(dictionary, rawWord);
   if (resolved && resolved.d) {
     return {
       lemma: resolved.lemma,
@@ -316,14 +309,14 @@ function getWordLookupInfo(rawWord, sepLemma = null) {
     return {
       lemma: resolved.lemma,
       tag: formatEntryTag(resolved, nt2Labels),
-      meaning: "NT2Lex vocabulary (no English gloss available)"
+      meaning: "In Dutch curriculum (no English translation yet)"
     };
   }
 
   return {
     lemma: rawWord.toLowerCase(),
-    tag: "Unlisted / OOV",
-    meaning: "Not found in Wiktionary or NT2Lex"
+    tag: "Not in dictionary",
+    meaning: "No English translation found"
   };
 }
 
@@ -382,7 +375,7 @@ self.onmessage = event => {
       payload: {
         empty: false,
         predLabel,
-        scoreText: `raw score: ${finalScore.toFixed(2)} / 5.00${borderlineNote}`,
+        scoreText: `Score: ${finalScore.toFixed(1)} / 5.0${borderlineNote}`,
         markerPercent,
         stats: overallExtraction.stats,
         chunkSummary,

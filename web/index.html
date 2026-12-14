@@ -3,7 +3,7 @@
 <head>
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-  <title>LeesNiveau — Dutch CEFR Readability Grader</title>
+  <title>LeesNiveau — Dutch CEFR Reading-Level Checker</title>
   <meta name="theme-color" content="#1e3a8a" />
   <meta name="apple-mobile-web-app-capable" content="yes" />
   <meta name="apple-mobile-web-app-status-bar-style" content="default" />
@@ -12,15 +12,15 @@
   <link rel="icon" type="image/svg+xml" href="./icon.svg" />
   <link rel="icon" type="image/png" sizes="192x192" href="./icon-192.png" />
   <link rel="apple-touch-icon" sizes="192x192" href="./icon-192.png" />
-  <link rel="stylesheet" href="./style.css?v=1.6.16" />
+  <link rel="stylesheet" href="./style.css?v=1.6.17" />
   <script src="https://cdn.jsdelivr.net/npm/onnxruntime-web@1.19.2/dist/ort.min.js"></script>
 </head>
 <body>
   <main class="container">
     <header class="app-header">
       <h1>LeesNiveau</h1>
-      <p class="subtitle">Zero-backend Dutch CEFR readability grader (A1–C2) powered by WebAssembly</p>
-      <p id="status" class="status">Loading dictionary and ONNX model...</p>
+      <p class="subtitle">Check the reading level (A1–C2) of any Dutch text — private, instant, and works offline</p>
+      <p id="status" class="status">Loading Dutch dictionary...</p>
     </header>
 
     <section class="panel input-panel">
@@ -34,7 +34,7 @@
       <textarea
         id="textInput"
         rows="7"
-        placeholder="Paste Dutch text here or upload a file below..."
+        placeholder="Paste Dutch text here (Cmd/Ctrl + Enter to grade) or upload a file below..."
       ></textarea>
 
       <div id="dropZone" class="controls-row">
@@ -53,7 +53,7 @@
       <div class="panel score-panel">
         <div class="score-header">
           <span id="levelBadge" class="level-badge level-b1">B1</span>
-          <span id="scoreText" class="score-meta">raw score: 2.00 / 5.00</span>
+          <span id="scoreText" class="score-meta">Score: 2.0 / 5.0</span>
         </div>
 
         <div class="cefr-scale">
@@ -77,7 +77,7 @@
           </div>
           <div class="stat-card">
             <div id="avgSentLen" class="stat-value">0.0</div>
-            <div class="stat-label">Avg Sent Len</div>
+            <div class="stat-label">Words / Sentence</div>
           </div>
           <div class="stat-card">
             <div id="a1a2Pct" class="stat-value">0%</div>
@@ -95,7 +95,7 @@
         </div>
 
         <details id="whyPanel" class="why-panel">
-          <summary>Why this level? (Feature comparison vs. <span id="whyTargetLevel">B1</span>)</summary>
+          <summary>Why this level? (Compared with typical <span id="whyTargetLevel">B1</span> texts)</summary>
           <div id="whyList" class="why-list"></div>
         </details>
       </div>
@@ -115,16 +115,19 @@
         </div>
 
         <div class="highlight-controls">
-          <select id="learnerLevelSelect" class="level-select" aria-label="Target learner CEFR level">
-            <option value="0">Show all (A1+)</option>
-            <option value="1">My level: A1 (focus A2+)</option>
-            <option value="2" selected>My level: A2 (focus B1+)</option>
-            <option value="3">My level: B1 (focus B2+)</option>
-            <option value="4">My level: B2 (focus C1+)</option>
-          </select>
+          <label class="level-picker">
+            <span class="level-picker-label">Your level:</span>
+            <select id="learnerLevelSelect" class="level-select" aria-label="Your current Dutch CEFR level">
+              <option value="0">Show all (A1+)</option>
+              <option value="1">A1 (focus A2+)</option>
+              <option value="2" selected>A2 (focus B1+)</option>
+              <option value="3">B1 (focus B2+)</option>
+              <option value="4">B2 (focus C1+)</option>
+            </select>
+          </label>
 
           <div id="vocabFilterBar" class="filter-bar" role="group" aria-label="Filter vocabulary by level">
-            <button type="button" class="filter-btn active" data-filter="all">i + 1 (B1+)</button>
+            <button type="button" class="filter-btn active" data-filter="all">Focus (B1+)</button>
             <button type="button" class="filter-btn" data-filter="a1">A1</button>
             <button type="button" class="filter-btn" data-filter="a2">A2</button>
             <button type="button" class="filter-btn" data-filter="b1">B1</button>
@@ -138,12 +141,13 @@
             type="button"
             class="filter-btn heatmap-toggle-btn"
             aria-pressed="false"
-            title="Highlight sentences harder than your selected CEFR level"
+            title="Highlight sentences harder than your selected Dutch level"
           >
             Sentence Heatmap: Off
           </button>
         </div>
 
+        <p class="reader-hint">Click any word for its English meaning. Turn on Sentence Heatmap and hover over sentences to see their difficulty.</p>
         <div id="annotatedText" class="annotated-text"></div>
       </div>
 
@@ -152,10 +156,22 @@
         <div class="panel-header">
           <h2>Study Vocabulary (<span id="vocabCount">0</span>)</h2>
           <div class="export-actions">
-            <button id="exportAnkiBtn" type="button" class="secondary-btn small-btn" disabled>
+            <button
+              id="exportAnkiBtn"
+              type="button"
+              class="secondary-btn small-btn"
+              title="Downloads a 4-column tab-separated file: Word, Meaning, Level, Context Sentence"
+              disabled
+            >
               Export Anki (.tsv)
             </button>
-            <button id="exportCsvBtn" type="button" class="secondary-btn small-btn" disabled>
+            <button
+              id="exportCsvBtn"
+              type="button"
+              class="secondary-btn small-btn"
+              title="Downloads a spreadsheet with Level, Word, Meaning, and Context Sentence"
+              disabled
+            >
               Export CSV
             </button>
           </div>
@@ -166,7 +182,7 @@
     </section>
 
     <footer class="app-footer">
-      100% client-side inference — your text never leaves your browser. Lexical data: NT2Lex (CC BY-NC-SA 4.0), Wiktionary via kaikki.org (CC BY-SA 4.0), and wordfreq (CC BY-SA 4.0).
+      Runs completely in your browser — your text is never sent to a server. Dictionary data: NT2Lex (CC BY-NC-SA 4.0), Wiktionary via kaikki.org (CC BY-SA 4.0), and wordfreq (CC BY-SA 4.0).<span id="versionFooter" class="footer-version"></span>
     </footer>
   </main>
 
@@ -179,6 +195,6 @@
     <div id="popupDef" class="popup-def"></div>
   </div>
 
-  <script type="module" src="./app.js?v=1.6.16"></script>
+  <script type="module" src="./app.js?v=1.6.17"></script>
 </body>
 </html>

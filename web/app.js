@@ -2,10 +2,11 @@ import {
   splitSentences,
   extractFeaturesFromSentences,
   buildChunks,
+  escapeHtml,
   LONG_TEXT_WORD_LIMIT
-} from "./features.js?v=1.6.16";
+} from "./features.js?v=1.6.17";
 
-const APP_VERSION = "1.6.16";
+const APP_VERSION = "1.6.17";
 const SAMPLE_TEXTS = {
   a2:
     "Het NOS Journaal in Makkelijke Taal heeft minder onderwerpen dan de andere journaals. " +
@@ -28,13 +29,14 @@ const SAMPLE_TEXTS = {
 
 const ALL_FILTER_LABELS = {
   0: "All (A1+)",
-  1: "i + 1 (A2+)",
-  2: "i + 1 (B1+)",
-  3: "i + 1 (B2+)",
-  4: "i + 1 (C1+)"
+  1: "Focus (A2+)",
+  2: "Focus (B1+)",
+  3: "Focus (B2+)",
+  4: "Focus (C1+)"
 };
 
 const statusEl = document.getElementById("status");
+const versionFooterEl = document.getElementById("versionFooter");
 const textInputEl = document.getElementById("textInput");
 const gradeBtn = document.getElementById("gradeBtn");
 const fileInputEl = document.getElementById("fileInput");
@@ -73,19 +75,10 @@ let dictionary = null;
 let worker = null;
 let lastVocabItems = [];
 let activeVocabFilter = "all";
-let minCefrRank = 2; // Default: My level A2 -> focus B1+ (rank >= 2)
+let minCefrRank = 2; // Default: A2 -> focus B1+ (rank >= 2)
 let heatmapEnabled = false;
 let reqCounter = 0;
 const pendingRequests = new Map();
-
-function escapeHtml(str) {
-  return String(str)
-    .replace(/&/g, "&amp;")
-    .replace(/</g, "&lt;")
-    .replace(/>/g, "&gt;")
-    .replace(/"/g, "&quot;")
-    .replace(/'/g, "&#39;");
-}
 
 function downloadBlob(content, mimeType, filename) {
   const blob = new Blob([content], { type: mimeType });
@@ -172,7 +165,7 @@ function renderWhyDrivers(predLabel, drivers) {
         <span class="why-val">${escapeHtml(d.valueText)}</span>
       </div>
       <div class="why-sub">
-        <span>${escapeHtml(predLabel)} median: ${escapeHtml(d.medianText)} (IQR ${escapeHtml(d.rangeText)})</span>
+        <span>Typical ${escapeHtml(predLabel)} range: ${escapeHtml(d.rangeText)} (median ${escapeHtml(d.medianText)})</span>
         <span class="why-pill why-${escapeHtml(d.status)}">${escapeHtml(d.statusLabel)}</span>
       </div>
     `;
@@ -248,7 +241,7 @@ function applyVocabFilter() {
 
   document.querySelectorAll("#vocabFilterBar .filter-btn").forEach(btn => {
     if (btn.dataset.filter === "all") {
-      btn.textContent = ALL_FILTER_LABELS[minCefrRank] || "All (i + 1)";
+      btn.textContent = ALL_FILTER_LABELS[minCefrRank] || "Focus";
     }
     btn.classList.toggle("active", btn.dataset.filter === activeVocabFilter);
   });
@@ -453,6 +446,13 @@ document.querySelectorAll("[data-sample]").forEach(btn => {
   });
 });
 
+textInputEl.addEventListener("keydown", e => {
+  if ((e.metaKey || e.ctrlKey) && e.key === "Enter" && !gradeBtn.disabled) {
+    e.preventDefault();
+    runGrade();
+  }
+});
+
 gradeBtn.addEventListener("click", runGrade);
 
 clearBtn.addEventListener("click", () => {
@@ -552,11 +552,14 @@ async function fetchJsonStrict(url) {
     ortSession = session;
     inputName = ortSession.inputNames[0];
 
-    statusEl.textContent = "Initializing vocabulary worker...";
+    statusEl.textContent = "Almost ready...";
     await callWorker("INIT", { dictionary, modelMeta });
     gradeBtn.disabled = false;
-    statusEl.textContent = `Ready (app v${APP_VERSION} · model v${modelMeta.version}). Paste Dutch text or drop a file below.`;
+    statusEl.textContent = "Ready — paste Dutch text or drop a file below.";
+    if (versionFooterEl) {
+      versionFooterEl.textContent = ` · App v${APP_VERSION} · Model v${modelMeta.version}`;
+    }
   } catch (err) {
-    statusEl.textContent = `Initialization error: ${err.message}`;
+    statusEl.textContent = `Could not finish loading: ${err.message}`;
   }
 })();
