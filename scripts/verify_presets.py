@@ -1,43 +1,20 @@
-import ast
 import json
 import re
-from pathlib import Path
+import sys
 import numpy as np
 import onnxruntime as ort
 
-ROOT_DIR = Path(__file__).resolve().parent.parent
-TRAIN_SCRIPT = ROOT_DIR / "scripts" / "train_model.py"
-DICT_PATH = ROOT_DIR / "web" / "dictionary.json"
-ONNX_PATH = ROOT_DIR / "web" / "leesniveau_model.onnx"
-META_PATH = ROOT_DIR / "web" / "model_meta.json"
+from nlp_features import (
+    META_PATH,
+    ONNX_PATH,
+    ROOT_DIR,
+    extract_features,
+    load_dictionary,
+)
+
 HTML_PATH = ROOT_DIR / "web" / "index.html"
 APP_JS_PATH = ROOT_DIR / "web" / "app.js"
-
 CEFR_RE = re.compile(r"\b(A1|A2|B1|B2|C1|C2)\b", re.IGNORECASE)
-
-
-def load_feature_extractor():
-    """Load extract_features() from train_model.py without running training."""
-    with open(DICT_PATH, "r", encoding="utf-8") as f:
-        dictionary = json.load(f)
-
-    source = TRAIN_SCRIPT.read_text(encoding="utf-8")
-    tree = ast.parse(source)
-    safe_nodes = []
-    for node in tree.body:
-        if isinstance(node, (ast.Import, ast.ImportFrom, ast.FunctionDef)):
-            safe_nodes.append(node)
-            if isinstance(node, ast.FunctionDef) and node.name == "extract_features":
-                break
-        elif (
-            isinstance(node, ast.Assign)
-            and all(isinstance(t, ast.Name) and t.id.isupper() and len(t.id) > 1 for t in node.targets)
-        ):
-            safe_nodes.append(node)
-
-    ns = {"dictionary": dictionary}
-    exec(compile(ast.Module(body=safe_nodes, type_ignores=[]), str(TRAIN_SCRIPT), "exec"), ns)
-    return ns["extract_features"]
 
 
 def unescape_js_string(raw: str) -> str:
@@ -95,7 +72,7 @@ def find_presets() -> list[dict]:
 
 
 def main() -> None:
-    extract_features = load_feature_extractor()
+    dictionary = load_dictionary()
     meta = json.loads(META_PATH.read_text(encoding="utf-8"))
     labels = meta["labels"]
     thresholds = meta["thresholds"]
@@ -105,14 +82,15 @@ def main() -> None:
     presets = find_presets()
     if not presets:
         print("No SAMPLE_TEXTS presets found in web/app.js.")
-        return
+        sys.exit(1)
 
     print(f"Model v{meta['version']} | Cutpoints: {thresholds}\n")
     print(f"{'Button Label':25s} | {'Words':5s} | {'Expected':8s} | {'Pred':4s} | {'Raw':6s} | {'Margin':6s} | Status")
     print("-" * 85)
 
+    has_mismatch = False
     for p in presets:
-        feats = np.array([extract_features(p["text"])], dtype=np.float32)
+        feats = np.array([extract_features(p["text"], dictionary)], dtype=np.float32)
         raw = float(session.run(None, {input_name: feats})[0].ravel()[0])
         pred = labels[int(np.digitize([raw], thresholds)[0])]
         margin = min(abs(raw - t) for t in thresholds)
@@ -120,6 +98,7 @@ def main() -> None:
 
         if pred not in p["expected"]:
             status = "MISMATCH"
+            has_mismatch = True
         elif margin < 0.15:
             status = "BORDERLINE"
         else:
@@ -129,6 +108,9 @@ def main() -> None:
             f"{p['label'][:25]:25s} | {p['words']:5d} | {exp_str:8s} | {pred:4s} | "
             f"{raw:6.3f} | {margin:6.3f} | {status}"
         )
+
+    if has_mismatch:
+        sys.exit(1)
 
 
 if __name__ == "__main__":

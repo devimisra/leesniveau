@@ -1,8 +1,8 @@
-import ast
 import json
 from pathlib import Path
 import shutil
 import subprocess
+import sys
 import numpy as np
 import onnxruntime as ort
 import pytest
@@ -10,6 +10,10 @@ import pytest
 ROOT = Path(__file__).resolve().parent.parent
 WEB_DIR = ROOT / "web"
 SCRIPTS_DIR = ROOT / "scripts"
+if str(SCRIPTS_DIR) not in sys.path:
+    sys.path.insert(0, str(SCRIPTS_DIR))
+
+from nlp_features import extract_features, load_dictionary  # noqa: E402
 
 TEST_TEXTS = {
     "a2_sample": (
@@ -41,31 +45,6 @@ TEST_TEXTS = {
 }
 
 
-def load_train_module(dictionary: dict):
-    """Safely load constants & feature functions from scripts/train_model.py without training imports."""
-    train_path = SCRIPTS_DIR / "train_model.py"
-    source = train_path.read_text(encoding="utf-8")
-    tree = ast.parse(source, filename=str(train_path))
-    safe_nodes = []
-    for node in tree.body:
-        if isinstance(node, ast.FunctionDef):
-            safe_nodes.append(node)
-        elif isinstance(node, ast.Assign):
-            if all(isinstance(t, ast.Name) and t.id.isupper() and t.id != "X" for t in node.targets):
-                safe_nodes.append(node)
-    safe_mod = ast.Module(body=safe_nodes, type_ignores=[])
-    ns = {
-        "json": json,
-        "math": __import__("math"),
-        "re": __import__("re"),
-        "np": np,
-        "dictionary": dictionary,
-    }
-    exec(compile(safe_mod, str(train_path), "exec"), ns)
-    ns["dictionary"] = dictionary
-    return ns
-
-
 @pytest.mark.skipif(shutil.which("node") is None, reason="Node.js is required for JS parity check")
 def test_python_js_feature_and_onnx_parity(tmp_path):
     shutil.copy2(WEB_DIR / "features.js", tmp_path / "features.mjs")
@@ -73,10 +52,8 @@ def test_python_js_feature_and_onnx_parity(tmp_path):
     meta_path = WEB_DIR / "model_meta.json"
     onnx_path = WEB_DIR / "leesniveau_model.onnx"
 
-    dictionary = json.loads(dict_path.read_text(encoding="utf-8"))
+    dictionary = load_dictionary(dict_path)
     meta = json.loads(meta_path.read_text(encoding="utf-8"))
-    train_ns = load_train_module(dictionary)
-    py_extract = train_ns["extract_features"]
 
     node_script = """
     import fs from "node:fs";
@@ -129,7 +106,7 @@ def test_python_js_feature_and_onnx_parity(tmp_path):
     input_name = sess.get_inputs()[0].name
 
     for key, text in TEST_TEXTS.items():
-        py_feats = py_extract(text)
+        py_feats = extract_features(text, dictionary)
         js_feats = js_result["featuresOut"][key]["features"]
 
         assert len(py_feats) == len(meta["features"]) == 11
