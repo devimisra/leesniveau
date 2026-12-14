@@ -4,9 +4,9 @@ import {
   buildChunks,
   escapeHtml,
   LONG_TEXT_WORD_LIMIT
-} from "./features.js?v=1.6.17";
+} from "./features.js?v=1.6.18";
 
-const APP_VERSION = "1.6.17";
+const APP_VERSION = "1.6.18";
 const SAMPLE_TEXTS = {
   a2:
     "Het NOS Journaal in Makkelijke Taal heeft minder onderwerpen dan de andere journaals. " +

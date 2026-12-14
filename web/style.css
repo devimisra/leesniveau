@@ -21,7 +21,7 @@ body {
 }
 
 .container {
-  max-width: 920px;
+  max-width: 1160px;
   margin: 0 auto;
   padding: 28px 18px 48px;
 }
@@ -639,4 +639,39 @@ button,
 
 .footer-version {
   opacity: 0.85;
+}
+
+@media (min-width: 960px) {
+  .results-grid {
+    display: grid;
+    grid-template-columns: minmax(0, 1.55fr) minmax(300px, 1fr);
+    gap: 18px;
+    align-items: start;
+    margin-bottom: 18px;
+  }
+
+  .results-grid > .panel {
+    margin-bottom: 0;
+  }
+
+  .results-grid > .score-panel {
+    grid-column: 1 / -1;
+  }
+
+  .results-grid > .panel:last-child {
+    position: sticky;
+    top: 18px;
+    max-height: calc(100vh - 36px);
+    display: flex;
+    flex-direction: column;
+  }
+
+  .results-grid > .panel:last-child .vocab-list {
+    overflow-y: auto;
+    padding-right: 4px;
+  }
+}
+
+.results-grid[hidden] {
+  display: none;
 }

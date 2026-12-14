@@ -12,7 +12,7 @@ import {
   scoreToBarPercent,
   escapeHtml,
   LONG_TEXT_WORD_LIMIT
-} from "./features.js?v=1.6.17";
+} from "./features.js?v=1.6.18";
 
 let dictionary = null;
 let modelMeta = null;

@@ -1,4 +1,4 @@
-const CACHE_NAME = "leesniveau-v1.6.17";
+const CACHE_NAME = "leesniveau-v1.6.18";
 const CORE_ASSETS = [
   "./",
   "./index.html",
