@@ -11,7 +11,7 @@ import {
   scoreToBarPercent,
   escapeHtml,
   LONG_TEXT_WORD_LIMIT
-} from "./features.js?v=1.6.20";
+} from "./features.js?v=1.6.21";
 
 let dictionary = null;
 let modelMeta = null;
@@ -128,14 +128,18 @@ function renderAnnotatedText(rawText, sentClauseLists) {
         if (!vocabMap.has(vocabInfo.key)) {
           vocabMap.set(vocabInfo.key, { ...vocabInfo, sentence: sourceSentence });
         }
-        return `<span class="word-token hl hl-${vocabInfo.cssKey}" data-word="${escapeHtml(token)}" data-cefr-rank="${vocabInfo.cefrRank}"${sepAttr}>${escapeHtml(token)}</span>`;
+        return `<span class="word-token hl hl-${vocabInfo.cssKey}" data-word="${escapeHtml(token)}" data-cefr-rank="${vocabInfo.cefrRank}" data-sent="${spanIdx}"${sepAttr}>${escapeHtml(token)}</span>`;
       }
-      return `<span class="word-token" data-word="${escapeHtml(token)}"${sepAttr}>${escapeHtml(token)}</span>`;
+      return `<span class="word-token" data-word="${escapeHtml(token)}" data-sent="${spanIdx}"${sepAttr}>${escapeHtml(token)}</span>`;
     }
   );
 
   const vocabItems = Array.from(vocabMap.values()).sort((a, b) => a.sortRank - b.sortRank);
-  return { annotatedHtml: html, vocabItems };
+  return {
+    annotatedHtml: html,
+    vocabItems,
+    sentenceTexts: sentenceSpans.map(s => s.cleanText)
+  };
 }
 
 function buildWhyThisLevel(features, predLabel) {
@@ -201,6 +205,14 @@ function formatEntryTag(entry, nt2Labels, extraLabel = null) {
   return parts.join(" · ");
 }
 
+function badgeForEntry(entry, nt2Labels, fallbackBadge = "Custom", fallbackCss = "custom") {
+  if (entry && entry.c !== null && entry.c !== undefined && nt2Labels[entry.c]) {
+    const lvl = nt2Labels[entry.c];
+    return { badge: lvl, cssKey: lvl.toLowerCase() };
+  }
+  return { badge: fallbackBadge, cssKey: fallbackCss };
+}
+
 function getWordLookupInfo(rawWord, sepLemma = null) {
   const nt2Labels = modelMeta?.nt2_levels || WORD_LEVEL_LABELS;
 
@@ -212,9 +224,11 @@ function getWordLookupInfo(rawWord, sepLemma = null) {
         splitCompound(dictionary, sepLemma)?.d ||
         "In Dutch curriculum (no English translation yet)";
       return {
+        key: sepResolved.lemma.toLowerCase(),
         lemma: sepResolved.lemma,
         tag: formatEntryTag(sepResolved, nt2Labels, "separable verb"),
-        meaning
+        meaning,
+        ...badgeForEntry(sepResolved, nt2Labels, "Rare", "rare")
       };
     }
   }
@@ -222,37 +236,44 @@ function getWordLookupInfo(rawWord, sepLemma = null) {
   const resolved = resolveWithUiFallback(dictionary, rawWord);
   if (resolved && resolved.d) {
     return {
+      key: resolved.lemma.toLowerCase(),
       lemma: resolved.lemma,
       tag: formatEntryTag(resolved, nt2Labels),
-      meaning: resolved.d
+      meaning: resolved.d,
+      ...badgeForEntry(resolved, nt2Labels, "Rare", "rare")
     };
   }
 
   const compound = splitCompound(dictionary, rawWord);
   if (compound && compound.d) {
-    const merged = {
-      ...compound,
-      c: resolved?.c ?? null
-    };
+    const merged = { ...compound, c: resolved?.c ?? null };
     return {
+      key: compound.lemma.toLowerCase(),
       lemma: compound.lemma,
       tag: formatEntryTag(merged, nt2Labels, "Compound"),
-      meaning: compound.d
+      meaning: compound.d,
+      ...badgeForEntry(merged, nt2Labels, "Compound", "rare")
     };
   }
 
   if (resolved) {
     return {
+      key: resolved.lemma.toLowerCase(),
       lemma: resolved.lemma,
       tag: formatEntryTag(resolved, nt2Labels),
-      meaning: "In Dutch curriculum (no English translation yet)"
+      meaning: "In Dutch curriculum (no English translation yet)",
+      ...badgeForEntry(resolved, nt2Labels, "Rare", "rare")
     };
   }
 
+  const lower = rawWord.toLowerCase();
   return {
-    lemma: rawWord.toLowerCase(),
+    key: lower,
+    lemma: lower,
     tag: "Not in dictionary",
-    meaning: "No English translation found"
+    meaning: "No English translation found",
+    badge: "Custom",
+    cssKey: "custom"
   };
 }
 
@@ -303,7 +324,7 @@ self.onmessage = event => {
       ? borderlineRaw.replace(/^\s*·\s*/, "").replace(/^b/, "B")
       : "";
     const markerPercent = scoreToBarPercent(finalScore, thresholds);
-    const { annotatedHtml, vocabItems } = renderAnnotatedText(text, sentClauseLists);
+    const { annotatedHtml, vocabItems, sentenceTexts } = renderAnnotatedText(text, sentClauseLists);
     const whyDrivers = buildWhyThisLevel(overallExtraction.features, predLabel);
 
     self.postMessage({
@@ -319,6 +340,7 @@ self.onmessage = event => {
         chunkSummary,
         annotatedHtml,
         vocabItems,
+        sentenceTexts,
         whyDrivers
       }
     });

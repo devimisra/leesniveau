@@ -52,7 +52,7 @@ python scripts/analyze_features.py     # Regenerate 5-fold CV metrics, SHAP plot
 <summary><strong>Under the Hood: Architecture, Feature Engineering & 5-Fold CV Benchmarks</strong></summary>
 
 ### Technical Highlights
-- **100% Client-Side Inference & Installable Offline PWA:** Extracts 11 deterministic syntactic and lexical features in vanilla JavaScript with bit-exact parity against Python training, runs a compact `XGBRegressor` ONNX model via WebAssembly (`onnxruntime-web`), offloads passage annotation to a Web Worker, and supports standalone PWA installation (`manifest.json`, SVG/PNG icons) with a hybrid network-first / cache-first Service Worker (`v1.6.20`).
+- **100% Client-Side Inference & Installable Offline PWA:** Extracts 11 deterministic syntactic and lexical features in vanilla JavaScript with bit-exact parity against Python training, runs a compact `XGBRegressor` ONNX model via WebAssembly (`onnxruntime-web`), offloads passage annotation to a Web Worker, and supports standalone PWA installation (`manifest.json`, SVG/PNG icons) with a hybrid network-first / cache-first Service Worker (`v1.6.21`).
 - **L2 Curriculum + Native Frequency Signals:** Combines **NT2Lex** textbook CEFR levels (Tack et al., 2018) with multi-sense **Wiktionary** glosses (`kaikki.org`), clause-level separable-verb (`scheidbare werkwoorden`) reconstruction, compound constituent Zipf decomposition, and `wordfreq` Zipf scores.
 - **Long-Text Section Grading:** Protects common Dutch abbreviations (`o.a.`, `bijv.`, `d.w.z.`) and chunks passages exceeding 350 words into ~200-word sections, reporting per-section CEFR badges alongside a word-weighted overall score.
 

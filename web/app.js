@@ -4,9 +4,10 @@ import {
   buildChunks,
   escapeHtml,
   LONG_TEXT_WORD_LIMIT
-} from "./features.js?v=1.6.20";
+} from "./features.js?v=1.6.21";
 
-const APP_VERSION = "1.6.20";
+const APP_VERSION = "1.6.21";
+
 const SAMPLE_TEXTS = {
   a2:
     "Het NOS Journaal in Makkelijke Taal heeft minder onderwerpen dan de andere journaals. " +
@@ -67,6 +68,7 @@ const popupWordEl = document.getElementById("popupWord");
 const popupMetaEl = document.getElementById("popupMeta");
 const popupDefEl = document.getElementById("popupDef");
 const popupCloseEl = document.getElementById("popupClose");
+const popupStudyBtnEl = document.getElementById("popupStudyBtn");
 
 let ortSession = null;
 let inputName = null;
@@ -74,6 +76,10 @@ let modelMeta = null;
 let dictionary = null;
 let worker = null;
 let lastVocabItems = [];
+let lastSentenceTexts = [];
+let customVocabMap = new Map();
+let removedVocabKeys = new Set();
+let activePopupItem = null;
 let activeVocabFilter = "all";
 let minCefrRank = 0; // Default: Show all (A1+)
 let reqCounter = 0;
@@ -173,10 +179,21 @@ function renderWhyDrivers(predLabel, drivers) {
 }
 
 function getVisibleVocabItems(vocabItems) {
-  if (activeVocabFilter === "all") {
-    return vocabItems.filter(item => (item.cefrRank ?? 2) >= minCefrRank);
+  const base =
+    activeVocabFilter === "all"
+      ? vocabItems.filter(item => (item.cefrRank ?? 2) >= minCefrRank)
+      : vocabItems.filter(item => item.cssKey === activeVocabFilter);
+
+  const visible = base.filter(item => !removedVocabKeys.has(item.key));
+  const seen = new Set(visible.map(item => item.key));
+
+  for (const item of customVocabMap.values()) {
+    if (!seen.has(item.key) && !removedVocabKeys.has(item.key)) {
+      visible.push(item);
+      seen.add(item.key);
+    }
   }
-  return vocabItems.filter(item => item.cssKey === activeVocabFilter);
+  return visible;
 }
 
 function applyVocabFilter() {
@@ -207,37 +224,56 @@ function applyVocabFilter() {
 function renderVocabList(vocabItems) {
   lastVocabItems = vocabItems;
   const filtered = getVisibleVocabItems(vocabItems);
+  const totalAvailable = new Set([
+    ...vocabItems.map(i => i.key),
+    ...customVocabMap.keys()
+  ]).size;
 
   vocabCountEl.textContent =
-    filtered.length === vocabItems.length
-      ? String(vocabItems.length)
-      : `${filtered.length} / ${vocabItems.length}`;
+    filtered.length === totalAvailable
+      ? String(filtered.length)
+      : `${filtered.length} / ${totalAvailable}`;
 
   exportAnkiBtn.disabled = filtered.length === 0;
   exportCsvBtn.disabled = filtered.length === 0;
   vocabListEl.innerHTML = "";
 
-  if (vocabItems.length === 0) {
+  if (totalAvailable === 0) {
     const li = document.createElement("li");
-    li.textContent = "No highlighted vocabulary found in this passage.";
+    li.textContent = "No highlighted vocabulary found. Click any word in the text to add it.";
     vocabListEl.appendChild(li);
     return;
   }
 
   if (filtered.length === 0) {
     const li = document.createElement("li");
-    li.textContent = "No vocabulary items match the selected level or filter.";
+    li.textContent = "No words match this filter. Click any word in the text to add it manually.";
     vocabListEl.appendChild(li);
     return;
   }
 
   for (const item of filtered) {
     const li = document.createElement("li");
+    li.className = "vocab-item";
     li.innerHTML =
-      `<span class="badge badge-${item.cssKey}">${escapeHtml(item.badge)}</span> ` +
-      `<strong>${escapeHtml(item.word)}</strong>: ${escapeHtml(item.definition)}`;
+      `<span class="vocab-item-text">` +
+      `<span class="badge badge-${escapeHtml(item.cssKey)}">${escapeHtml(item.badge)}</span> ` +
+      `<strong>${escapeHtml(item.word)}</strong>: ${escapeHtml(item.definition)}` +
+      `</span>` +
+      `<button type="button" class="vocab-remove-btn" data-remove-key="${escapeHtml(item.key)}" title="Remove from Study Vocabulary" aria-label="Remove ${escapeHtml(item.word)}">&times;</button>`;
     vocabListEl.appendChild(li);
   }
+}
+
+function syncPopupStudyBtn() {
+  if (!popupStudyBtnEl || !activePopupItem) return;
+  const inList = getVisibleVocabItems(lastVocabItems).some(
+    item => item.key === activePopupItem.key
+  );
+  popupStudyBtnEl.textContent = inList
+    ? "✓ In Study List (Remove)"
+    : "+ Add to Study List";
+  popupStudyBtnEl.classList.toggle("is-added", inList);
 }
 
 async function runOnnxScores(featureRows) {
@@ -301,6 +337,9 @@ async function runGrade() {
 
     renderChunkSummary(res.chunkSummary);
     renderWhyDrivers(res.predLabel, res.whyDrivers);
+    customVocabMap = new Map();
+    removedVocabKeys = new Set();
+    lastSentenceTexts = res.sentenceTexts || [];
     annotatedTextEl.innerHTML = res.annotatedHtml;
     lastVocabItems = res.vocabItems;
     applyVocabFilter();
@@ -336,6 +375,17 @@ annotatedTextEl.addEventListener("click", async e => {
   popupMetaEl.textContent = info.tag;
   popupDefEl.textContent = info.meaning;
 
+  const sentIdx = Number(span.dataset.sent ?? -1);
+  activePopupItem = {
+    key: info.key,
+    word: info.lemma,
+    definition: info.meaning,
+    badge: info.badge,
+    cssKey: info.cssKey,
+    sentence: sentIdx >= 0 ? (lastSentenceTexts[sentIdx] || "") : ""
+  };
+  syncPopupStudyBtn();
+
   const rect = span.getBoundingClientRect();
   popupEl.hidden = false;
   const popupW = popupEl.offsetWidth;
@@ -358,6 +408,34 @@ annotatedTextEl.addEventListener("click", async e => {
 
 popupCloseEl?.addEventListener("click", () => {
   popupEl.hidden = true;
+});
+
+popupStudyBtnEl?.addEventListener("click", () => {
+  if (!activePopupItem) return;
+  const inList = getVisibleVocabItems(lastVocabItems).some(
+    item => item.key === activePopupItem.key
+  );
+  if (inList) {
+    removedVocabKeys.add(activePopupItem.key);
+    customVocabMap.delete(activePopupItem.key);
+  } else {
+    removedVocabKeys.delete(activePopupItem.key);
+    customVocabMap.set(activePopupItem.key, activePopupItem);
+  }
+  renderVocabList(lastVocabItems);
+  syncPopupStudyBtn();
+});
+
+vocabListEl?.addEventListener("click", e => {
+  const btn = e.target.closest(".vocab-remove-btn");
+  if (!btn || !btn.dataset.removeKey) return;
+  const key = btn.dataset.removeKey;
+  removedVocabKeys.add(key);
+  customVocabMap.delete(key);
+  renderVocabList(lastVocabItems);
+  if (activePopupItem && activePopupItem.key === key) {
+    syncPopupStudyBtn();
+  }
 });
 
 document.addEventListener("click", e => {
@@ -398,6 +476,9 @@ clearBtn.addEventListener("click", () => {
   if (whyListEl) whyListEl.innerHTML = "";
   activeVocabFilter = "all";
   lastVocabItems = [];
+  lastSentenceTexts = [];
+  customVocabMap = new Map();
+  removedVocabKeys = new Set();
   renderVocabList([]);
 });
 

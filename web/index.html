@@ -12,7 +12,7 @@
   <link rel="icon" type="image/svg+xml" href="./icon.svg" />
   <link rel="icon" type="image/png" sizes="192x192" href="./icon-192.png" />
   <link rel="apple-touch-icon" sizes="192x192" href="./icon-192.png" />
-  <link rel="stylesheet" href="./style.css?v=1.6.20" />
+  <link rel="stylesheet" href="./style.css?v=1.6.21" />
   <script src="https://cdn.jsdelivr.net/npm/onnxruntime-web@1.19.2/dist/ort.min.js"></script>
 </head>
 <body>
@@ -121,16 +121,28 @@
 
           <div id="vocabFilterBar" class="filter-bar" role="group" aria-label="Filter vocabulary by level">
             <button type="button" class="filter-btn active" data-filter="all">All (A1+)</button>
-            <button type="button" class="filter-btn" data-filter="a1"><span class="dot dot-a1"></span>A1</button>
-            <button type="button" class="filter-btn" data-filter="a2"><span class="dot dot-a2"></span>A2</button>
-            <button type="button" class="filter-btn" data-filter="b1"><span class="dot dot-b1"></span>B1</button>
-            <button type="button" class="filter-btn" data-filter="b2"><span class="dot dot-b2"></span>B2</button>
-            <button type="button" class="filter-btn" data-filter="c1"><span class="dot dot-c1"></span>C1</button>
-            <button type="button" class="filter-btn" data-filter="rare"><span class="dot dot-rare"></span>Rare / Compound</button>
+            <button type="button" class="filter-btn" data-filter="a1" title="Beginner: everyday survival words"><span class="dot dot-a1"></span>A1</button>
+            <button type="button" class="filter-btn" data-filter="a2" title="Elementary: daily routines &amp; simple news"><span class="dot dot-a2"></span>A2</button>
+            <button type="button" class="filter-btn" data-filter="b1" title="Intermediate: work, study &amp; general news"><span class="dot dot-b1"></span>B1</button>
+            <button type="button" class="filter-btn" data-filter="b2" title="Upper-Intermediate: formal &amp; opinion articles"><span class="dot dot-b2"></span>B2</button>
+            <button type="button" class="filter-btn" data-filter="c1" title="Advanced: specialized, academic &amp; policy words"><span class="dot dot-c1"></span>C1</button>
+            <button type="button" class="filter-btn" data-filter="rare" title="Uncommon words or Dutch compounds not on the A1–C1 curriculum list"><span class="dot dot-rare"></span>Rare / Compound</button>
           </div>
         </div>
 
-        <p class="reader-hint">Words matching your filter are highlighted by CEFR level. Click any word for its English meaning.</p>
+        <details class="label-guide">
+          <summary>What do these labels mean?</summary>
+          <ul class="label-guide-list">
+            <li><span class="dot dot-a1"></span><strong>A1 (Beginner):</strong> Everyday survival words (greetings, numbers, basic verbs).</li>
+            <li><span class="dot dot-a2"></span><strong>A2 (Elementary):</strong> Common words for daily routines, shopping, and simple news.</li>
+            <li><span class="dot dot-b1"></span><strong>B1 (Intermediate):</strong> Everyday work, study, and general news vocabulary.</li>
+            <li><span class="dot dot-b2"></span><strong>B2 (Upper-Intermediate):</strong> More abstract, formal, or opinion-article vocabulary.</li>
+            <li><span class="dot dot-c1"></span><strong>C1 (Advanced):</strong> Specialized, academic, or policy-level vocabulary.</li>
+            <li><span class="dot dot-rare"></span><strong>Rare / Compound:</strong> Uncommon words not on the standard A1–C1 Dutch curriculum list—often long Dutch compounds (like <em>industriestrategie</em>) that you can click to see broken down.</li>
+          </ul>
+        </details>
+
+        <p class="reader-hint">Click any word for its English meaning or to add it to your Study Vocabulary.</p>
         <div id="annotatedText" class="annotated-text"></div>
       </div>
 
@@ -177,8 +189,9 @@
     </div>
     <div id="popupMeta" class="popup-meta"></div>
     <div id="popupDef" class="popup-def"></div>
+    <button id="popupStudyBtn" type="button" class="popup-study-btn">+ Add to Study List</button>
   </div>
 
-  <script type="module" src="./app.js?v=1.6.20"></script>
+  <script type="module" src="./app.js?v=1.6.21"></script>
 </body>
 </html>
