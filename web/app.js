@@ -4,9 +4,9 @@ import {
   buildChunks,
   escapeHtml,
   LONG_TEXT_WORD_LIMIT
-} from "./features.js?v=1.6.18";
+} from "./features.js?v=1.6.19";
 
-const APP_VERSION = "1.6.18";
+const APP_VERSION = "1.6.19";
 const SAMPLE_TEXTS = {
   a2:
     "Het NOS Journaal in Makkelijke Taal heeft minder onderwerpen dan de andere journaals. " +
@@ -526,7 +526,7 @@ dropZoneEl?.addEventListener("drop", e => {
 
 if ("serviceWorker" in navigator) {
   window.addEventListener("load", () => {
-    navigator.serviceWorker.register(`./sw.js?v=${APP_VERSION}`).catch(() => {});
+    navigator.serviceWorker.register("./sw.js", { updateViaCache: "none" }).catch(() => {});
   });
 }
 

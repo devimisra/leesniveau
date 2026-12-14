@@ -1,4 +1,4 @@
-const CACHE_NAME = "leesniveau-v1.6.18";
+const CACHE_NAME = "leesniveau-v1.6.19";
 const CORE_ASSETS = [
   "./",
   "./index.html",
@@ -47,6 +47,7 @@ function isNetworkFirstAppShell(request, url) {
 async function networkFirst(request) {
   const cache = await caches.open(CACHE_NAME);
   try {
+    const response = await fetch(request, { cache: "no-cache" });
     const response = await fetch(request);
     if (response && response.status === 200) {
       cache.put(request, response.clone());
