@@ -1,13 +1,13 @@
-export const ABBREV_RE =
+const ABBREV_RE =
   /\b(?:o\.a|bijv|d\.w\.z|i\.p\.v|m\.b\.v|m\.a\.w|t\.o\.v|t\.a\.v|i\.v\.m|n\.a\.v|o\.b\.v|o\.i\.d|e\.d|enz|etc|nl|dr|drs|prof|mr|ir|dhr|mw|mevr|fam|blz|pag|nr|ca|st|max|min|tel|a\.u\.b|s\.v\.p)\./gi;
-export const SENT_SPLIT_RE = /[.!?]+(?:\s+|$)|\r?\n+/;
-export const CLAUSE_SPLIT_RE =
+const SENT_SPLIT_RE = /[.!?]+(?:\s+|$)|\r?\n+/;
+const CLAUSE_SPLIT_RE =
   /[,;:()–—]+|\b(?:en|maar|want|of|dus|omdat|dat|toen|terwijl|hoewel|indien|zodat|waardoor|waarbij|als|wanneer|omtrent)\b/gi;
-export const WORD_RE = /[A-Za-zÀ-ÖØ-öø-ÿ]+(?:['-][A-Za-zÀ-ÖØ-öø-ÿ]+)*/g;
+const WORD_RE = /[A-Za-zÀ-ÖØ-öø-ÿ]+(?:['-][A-Za-zÀ-ÖØ-öø-ÿ]+)*/g;
 export const LONG_TEXT_WORD_LIMIT = 350;
-export const CHUNK_TARGET_WORDS = 200;
+const CHUNK_TARGET_WORDS = 200;
 
-export const SEPARABLE_PARTICLES = new Set([
+const SEPARABLE_PARTICLES = new Set([
   "aan", "achter", "af", "bij", "binnen", "boven", "buiten", "door", "gelijk", "goed",
   "in", "langs", "mee", "mis", "na", "neer", "om", "onder", "op", "open", "over",
   "rond", "samen", "schoon", "stil", "tegen", "terug", "thuis", "toe", "tussen",
@@ -18,6 +18,15 @@ const AUX_OR_STOP_VERBS = new Set([
   "zijn", "hebben", "worden", "kunnen", "moeten", "zullen", "willen", "mogen",
   "de", "het", "een", "dat", "die", "wat", "wie", "waar", "hoe"
 ]);
+
+export function escapeHtml(str) {
+  return String(str)
+    .replace(/&/g, "&amp;")
+    .replace(/</g, "&lt;")
+    .replace(/>/g, "&gt;")
+    .replace(/"/g, "&quot;")
+    .replace(/'/g, "&#39;");
+}
 
 function isVerbInfinitive(lemma) {
   return /(?:en|aan|oen|ijn|ien)$/.test(lemma) && lemma.length >= 5;
@@ -30,62 +39,35 @@ function isCapitalized(word) {
 }
 
 // Safe dictionary lookup (guards against JS Object.prototype keys like "constructor")
-export function lookupExact(dictionary, lower) {
+function lookupExact(dictionary, lower) {
   if (!dictionary || !Object.prototype.hasOwnProperty.call(dictionary, lower)) return null;
   const entry = dictionary[lower];
-  if (!entry) return null;
+  if (!Array.isArray(entry)) return null;
 
-  if (Array.isArray(entry)) {
-    if (entry[0] === "=") {
-      const baseWord = entry[1];
-      const ptrC = entry[2] !== undefined ? entry[2] : null;
-      const base =
-        baseWord && Object.prototype.hasOwnProperty.call(dictionary, baseWord)
-          ? dictionary[baseWord]
-          : null;
-      if (!base || !Array.isArray(base)) {
-        return { lemma: lower, d: null, z: 0, c: ptrC };
-      }
-      const c = base[2] !== undefined && base[2] !== null ? base[2] : ptrC;
-      return {
-        lemma: baseWord,
-        d: base[0] !== undefined ? base[0] : null,
-        z: base[1] !== undefined ? base[1] : 0,
-        c
-      };
+  if (entry[0] === "=") {
+    const baseWord = entry[1];
+    const ptrC = entry[2] !== undefined ? entry[2] : null;
+    const base =
+      baseWord && Object.prototype.hasOwnProperty.call(dictionary, baseWord)
+        ? dictionary[baseWord]
+        : null;
+    if (!Array.isArray(base)) {
+      return { lemma: lower, d: null, z: 0, c: ptrC };
     }
-
-    return {
-      lemma: lower,
-      d: entry[0] !== undefined ? entry[0] : null,
-      z: entry[1] !== undefined ? entry[1] : 0,
-      c: entry[2] !== undefined ? entry[2] : null
-    };
-  }
-
-  // Fallback for legacy object schema
-  if (entry.l) {
-    const baseWord = entry.l;
-    const base = Object.prototype.hasOwnProperty.call(dictionary, baseWord)
-      ? dictionary[baseWord]
-      : null;
-    if (!base) {
-      return { lemma: lower, d: null, z: 0, c: entry.c !== undefined ? entry.c : null };
-    }
-    const c = base.c !== undefined ? base.c : (entry.c !== undefined ? entry.c : null);
+    const c = base[2] !== undefined && base[2] !== null ? base[2] : ptrC;
     return {
       lemma: baseWord,
-      d: base.d !== undefined ? base.d : null,
-      z: base.z !== undefined ? base.z : 0,
+      d: base[0] !== undefined ? base[0] : null,
+      z: base[1] !== undefined ? base[1] : 0,
       c
     };
   }
 
   return {
     lemma: lower,
-    d: entry.d !== undefined ? entry.d : null,
-    z: entry.z !== undefined ? entry.z : 0,
-    c: entry.c !== undefined ? entry.c : null
+    d: entry[0] !== undefined ? entry[0] : null,
+    z: entry[1] !== undefined ? entry[1] : 0,
+    c: entry[2] !== undefined ? entry[2] : null
   };
 }
 
@@ -154,7 +136,7 @@ export function findSeparableMatches(clauseWords, dictionary) {
 }
 
 // Split raw sentence string into word arrays per clause (shared by feature extraction & UI)
-export function splitSentenceClauses(sentenceStr) {
+function splitSentenceClauses(sentenceStr) {
   return sentenceStr
     .split(CLAUSE_SPLIT_RE)
     .map(c => c.match(WORD_RE) || [])
@@ -269,6 +251,21 @@ export function resolveInflectedUi(dictionary, rawWord) {
   return null;
 }
 
+export function resolveWithUiFallback(dictionary, rawWord) {
+  const direct = resolveEntry(dictionary, rawWord);
+  if (direct && direct.d) return direct;
+
+  const inflected = resolveInflectedUi(dictionary, rawWord);
+  if (inflected && inflected.d) {
+    return {
+      ...inflected,
+      c: inflected.c !== null && inflected.c !== undefined ? inflected.c : (direct?.c ?? null)
+    };
+  }
+
+  return direct;
+}
+
 function resolveCompoundRight(dictionary, rawPart) {
   const direct = resolveEntry(dictionary, rawPart);
   if (direct && direct.d) return direct;
@@ -337,7 +334,7 @@ export function splitCompound(dictionary, rawWord) {
 }
 
 // Matches NumPy's default linear-interpolated percentile
-export function percentile(values, p) {
+function percentile(values, p) {
   if (values.length === 0) return 0;
   const sorted = [...values].sort((a, b) => a - b);
   const idx = (p / 100) * (sorted.length - 1);
@@ -380,7 +377,7 @@ export function scoreToBarPercent(score, thresholds) {
   return ((idx + frac) / 6) * 100;
 }
 
-// Shared sentence/clause tokenizer (1-to-1 with train_model.py)
+// Shared sentence/clause tokenizer (1-to-1 with scripts/nlp_features.py)
 // Returns array of sentences, where each sentence is an array of clause word arrays
 export function splitSentences(text) {
   const cleaned = text
@@ -457,7 +454,6 @@ export function extractFeaturesFromSentences(sentClauseLists, dictionary, modelM
   const uniqueLemmas = new Set();
   const validZipf = [];
   const nt2FirstScores = [];
-  let knownDictWords = 0;
   let nt2A1A2 = 0;
   let nt2B2Plus = 0;
   let rareNt2Oov = 0;
@@ -466,7 +462,6 @@ export function extractFeaturesFromSentences(sentClauseLists, dictionary, modelM
   for (const tok of mergedTokens) {
     const { rawWord, resolved, comp, tokIdx } = tok;
     if (resolved) {
-      knownDictWords++;
       uniqueLemmas.add(resolved.lemma);
       const effZ = resolved.z > 0 ? resolved.z : (comp ? comp.z : 0);
       if (effZ > 0) validZipf.push(effZ);
@@ -531,8 +526,7 @@ export function extractFeaturesFromSentences(sentClauseLists, dictionary, modelM
       numWords,
       avgSentLen,
       a1a2Pct: (nt2A1A2 / numWords) * 100,
-      b2PlusPct: (nt2B2Plus / numWords) * 100,
-      dictCoverage: knownDictWords / numWords
+      b2PlusPct: (nt2B2Plus / numWords) * 100
     }
   };
 }
@@ -628,7 +622,6 @@ export function classifyResolvedEntry(resolved, rawSegment, dictionary, modelMet
 }
 
 export function classifyVocabToken(segment, dictionary, modelMeta) {
-  const direct = resolveEntry(dictionary, segment);
-  const resolved = direct && direct.d ? direct : resolveInflectedUi(dictionary, segment) || direct;
+  const resolved = resolveWithUiFallback(dictionary, segment);
   return classifyResolvedEntry(resolved, segment, dictionary, modelMeta);
 }

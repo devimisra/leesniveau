@@ -1,6 +1,7 @@
 import json
 from pathlib import Path
 import sys
+import re
 import numpy as np
 import onnxruntime as ort
 
@@ -72,3 +73,27 @@ def test_model_meta_and_onnx_inference():
     out = sess.run(None, {input_name: sample})[0]
     assert out.shape == (1, 1)
     assert np.isfinite(out).all()
+
+
+def test_web_version_lockstep():
+    app_js = (WEB_DIR / "app.js").read_text(encoding="utf-8")
+    sw_js = (WEB_DIR / "sw.js").read_text(encoding="utf-8")
+    readme = (ROOT / "README.md").read_text(encoding="utf-8")
+
+    app_match = re.search(r'const\s+APP_VERSION\s*=\s*"([^"]+)"', app_js)
+    sw_match = re.search(r'const\s+CACHE_NAME\s*=\s*"leesniveau-v([^"]+)"', sw_js)
+    assert app_match, "APP_VERSION not found in web/app.js"
+    assert sw_match, "CACHE_NAME not found in web/sw.js"
+
+    version = app_match.group(1)
+    assert sw_match.group(1) == version, f"sw.js CACHE_NAME ({sw_match.group(1)}) != APP_VERSION ({version})"
+
+    for fname in ("index.html", "app.js", "worker.js"):
+        text = (WEB_DIR / fname).read_text(encoding="utf-8")
+        found = re.findall(r"\?v=([0-9]+\.[0-9]+\.[0-9]+)", text)
+        assert found, f"Expected ?v= query tags in web/{fname}"
+        assert all(v == version for v in found), f"Version drift in web/{fname}: {found} (expected {version})"
+
+    readme_sw = re.search(r"Service Worker\s*\(`v([^`]+)`\)", readme)
+    if readme_sw:
+        assert readme_sw.group(1) == version, f"README.md Service Worker (v{readme_sw.group(1)}) != {version}"

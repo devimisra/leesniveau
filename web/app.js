@@ -3,9 +3,9 @@ import {
   extractFeaturesFromSentences,
   buildChunks,
   LONG_TEXT_WORD_LIMIT
-} from "./features.js?v=1.6.10";
+} from "./features.js?v=1.6.16";
 
-const APP_VERSION = "1.6.15";
+const APP_VERSION = "1.6.16";
 const SAMPLE_TEXTS = {
   a2:
     "Het NOS Journaal in Makkelijke Taal heeft minder onderwerpen dan de andere journaals. " +
@@ -87,6 +87,16 @@ function escapeHtml(str) {
     .replace(/'/g, "&#39;");
 }
 
+function downloadBlob(content, mimeType, filename) {
+  const blob = new Blob([content], { type: mimeType });
+  const url = URL.createObjectURL(blob);
+  const a = document.createElement("a");
+  a.href = url;
+  a.download = filename;
+  a.click();
+  URL.revokeObjectURL(url);
+}
+
 function rejectAllPending(err) {
   for (const [id, pending] of pendingRequests.entries()) {
     pendingRequests.delete(id);
@@ -103,7 +113,7 @@ function callWorker(type, payload) {
 }
 
 function initWorker() {
-  worker = new Worker("./worker.js?v=1.6.10", { type: "module" });
+  worker = new Worker(`./worker.js?v=${APP_VERSION}`, { type: "module" });
   worker.onerror = event => {
     const msg = event?.message || "Failed to load worker.js";
     rejectAllPending(new Error(`Worker error: ${msg}`));
@@ -112,7 +122,7 @@ function initWorker() {
     rejectAllPending(new Error("Worker message deserialization error"));
   };
   worker.onmessage = event => {
-    const { type, id, payload, error } = event.data;
+    const { id, payload, error } = event.data;
     const pending = pendingRequests.get(id);
     if (!pending) return;
     pendingRequests.delete(id);
@@ -354,7 +364,7 @@ async function runGrade() {
     renderWhyDrivers(res.predLabel, res.whyDrivers);
     annotatedTextEl.innerHTML = res.annotatedHtml;
     wrapAnnotatedSentences(res.sentences);
-    renderVocabList(res.vocabItems);
+    lastVocabItems = res.vocabItems;
     applyVocabFilter();
     resultsSectionEl.hidden = false;
   } finally {
@@ -464,13 +474,7 @@ exportAnkiBtn.addEventListener("click", () => {
     item =>
       `${cleanTsv(item.word)}\t${cleanTsv(item.definition)}\t${cleanTsv(item.badge)}\t${cleanTsv(item.sentence)}`
   );
-  const blob = new Blob([lines.join("\n")], { type: "text/tab-separated-values;charset=utf-8" });
-  const url = URL.createObjectURL(blob);
-  const a = document.createElement("a");
-  a.href = url;
-  a.download = "leesniveau_vocab.tsv";
-  a.click();
-  URL.revokeObjectURL(url);
+  downloadBlob(lines.join("\n"), "text/tab-separated-values;charset=utf-8", "leesniveau_vocab.tsv");
 });
 
 exportCsvBtn.addEventListener("click", () => {
@@ -485,13 +489,7 @@ exportCsvBtn.addEventListener("click", () => {
         `${escCsv(item.badge)},${escCsv(item.word)},${escCsv(item.definition)},${escCsv(item.sentence)}`
     )
   ];
-  const blob = new Blob([rows.join("\n")], { type: "text/csv;charset=utf-8" });
-  const url = URL.createObjectURL(blob);
-  const a = document.createElement("a");
-  a.href = url;
-  a.download = "leesniveau_vocab.csv";
-  a.click();
-  URL.revokeObjectURL(url);
+  downloadBlob(rows.join("\n"), "text/csv;charset=utf-8", "leesniveau_vocab.csv");
 });
 
 async function handleUploadedFile(file) {
@@ -528,7 +526,7 @@ dropZoneEl?.addEventListener("drop", e => {
 
 if ("serviceWorker" in navigator) {
   window.addEventListener("load", () => {
-    navigator.serviceWorker.register("./sw.js?v=1.6.10").catch(() => {});
+    navigator.serviceWorker.register(`./sw.js?v=${APP_VERSION}`).catch(() => {});
   });
 }
 
@@ -542,9 +540,9 @@ async function fetchJsonStrict(url) {
   try {
     initWorker();
     const [metaResp, dictResp, session] = await Promise.all([
-      fetchJsonStrict("./model_meta.json?v=1.6.10"),
-      fetchJsonStrict("./dictionary.json?v=1.6.10"),
-      ort.InferenceSession.create("./leesniveau_model.onnx?v=1.6.13", {
+      fetchJsonStrict(`./model_meta.json?v=${APP_VERSION}`),
+      fetchJsonStrict(`./dictionary.json?v=${APP_VERSION}`),
+      ort.InferenceSession.create(`./leesniveau_model.onnx?v=${APP_VERSION}`, {
         executionProviders: ["wasm"]
       })
     ]);

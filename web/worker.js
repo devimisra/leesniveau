@@ -11,7 +11,7 @@ import {
   getBorderlineNote,
   scoreToBarPercent,
   LONG_TEXT_WORD_LIMIT
-} from "./features.js?v=1.6.10";
+} from "./features.js?v=1.6.16";
 
 let dictionary = null;
 let modelMeta = null;
@@ -72,22 +72,6 @@ function escapeHtml(str) {
     .replace(/'/g, "&#39;");
 }
 
-function splitSentencesPreserve(text) {
-  const spans = [];
-  const boundaryRe = /[.!?]+(?:\s+|$)/g;
-  let last = 0;
-  let match;
-  while ((match = boundaryRe.exec(text)) !== null) {
-    const end = match.index + match[0].length;
-    spans.push(text.slice(last, end));
-    last = end;
-  }
-  if (last < text.length) {
-    spans.push(text.slice(last));
-  }
-  return spans.filter(Boolean);
-}
-
 function buildSentenceSpans(text) {
   const spans = [];
   const boundaryRe = /[.!?]+(?:\s+|$)|\r?\n+/g;
@@ -95,23 +79,32 @@ function buildSentenceSpans(text) {
   let match;
   while ((match = boundaryRe.exec(text)) !== null) {
     const end = match.index + match[0].length;
-    const cleanText = text.slice(last, end).replace(/\s+/g, " ").trim();
-    if (cleanText) {
-      spans.push({ start: last, end, cleanText });
+    const rawText = text.slice(last, end);
+    if (rawText) {
+      spans.push({
+        start: last,
+        end,
+        rawText,
+        cleanText: rawText.replace(/\s+/g, " ").trim()
+      });
     }
     last = end;
   }
   if (last < text.length) {
-    const cleanText = text.slice(last).replace(/\s+/g, " ").trim();
-    if (cleanText) {
-      spans.push({ start: last, end: text.length, cleanText });
-    }
+    const rawText = text.slice(last);
+    spans.push({
+      start: last,
+      end: text.length,
+      rawText,
+      cleanText: rawText.replace(/\s+/g, " ").trim()
+    });
   }
   return spans;
 }
 
-function scoreSentences(text, dict) {
-  return splitSentencesPreserve(text).map(rawSentence => {
+function scoreSentences(sentenceSpans, dict) {
+  return sentenceSpans.map(span => {
+    const rawSentence = span.rawText;
     const words = rawSentence.match(/[A-Za-zÀ-ÿ'-]+/g) || [];
     const n = words.length;
     if (n === 0) {
@@ -125,18 +118,11 @@ function scoreSentences(text, dict) {
 
     for (const w of words) {
       if (w.length >= 7) longWords++;
-      const lower = w.toLowerCase();
-      let entry = dict[lower];
-      let cOverride = null;
+      const entry = resolveEntry(dict, w);
 
-      if (Array.isArray(entry) && entry[0] === "=") {
-        cOverride = typeof entry[2] === "number" ? entry[2] : null;
-        entry = dict[entry[1]] || entry;
-      }
-
-      if (Array.isArray(entry)) {
-        const z = typeof entry[1] === "number" ? entry[1] : 0;
-        const c = cOverride !== null ? cOverride : (typeof entry[2] === "number" ? entry[2] : null);
+      if (entry) {
+        const z = typeof entry.z === "number" ? entry.z : 0;
+        const c = typeof entry.c === "number" ? entry.c : null;
         if (z > 0) zipfs.push(z);
         if (c !== null) {
           cefrSum += c;
@@ -187,9 +173,7 @@ function resolveWithUiFallback(rawWord) {
   return direct;
 }
 
-function renderAnnotatedText(rawText) {
-  const sentClauseLists = splitSentences(rawText);
-  const sentenceSpans = buildSentenceSpans(rawText);
+function renderAnnotatedText(rawText, sentClauseLists, sentenceSpans) {
   const flatClauseWords = [];
 
   for (const clauses of sentClauseLists) {
@@ -306,25 +290,12 @@ function getWordLookupInfo(rawWord, sepLemma = null) {
     }
   }
 
-  const direct = resolveEntry(dictionary, rawWord);
-  if (direct && direct.d) {
+  const resolved = resolveWithUiFallback(rawWord);
+  if (resolved && resolved.d) {
     return {
-      lemma: direct.lemma,
-      tag: formatEntryTag(direct, nt2Labels),
-      meaning: direct.d
-    };
-  }
-
-  const inflected = resolveInflectedUi(dictionary, rawWord);
-  if (inflected && inflected.d) {
-    const merged = {
-      ...inflected,
-      c: inflected.c !== null && inflected.c !== undefined ? inflected.c : (direct?.c ?? null)
-    };
-    return {
-      lemma: merged.lemma,
-      tag: formatEntryTag(merged, nt2Labels),
-      meaning: merged.d
+      lemma: resolved.lemma,
+      tag: formatEntryTag(resolved, nt2Labels),
+      meaning: resolved.d
     };
   }
 
@@ -332,7 +303,7 @@ function getWordLookupInfo(rawWord, sepLemma = null) {
   if (compound && compound.d) {
     const merged = {
       ...compound,
-      c: direct?.c ?? null
+      c: resolved?.c ?? null
     };
     return {
       lemma: compound.lemma,
@@ -341,10 +312,10 @@ function getWordLookupInfo(rawWord, sepLemma = null) {
     };
   }
 
-  if (direct) {
+  if (resolved) {
     return {
-      lemma: direct.lemma,
-      tag: formatEntryTag(direct, nt2Labels),
+      lemma: resolved.lemma,
+      tag: formatEntryTag(resolved, nt2Labels),
       meaning: "NT2Lex vocabulary (no English gloss available)"
     };
   }
@@ -400,9 +371,10 @@ self.onmessage = event => {
     const predLabel = labels[predIdx];
     const borderlineNote = getBorderlineNote(finalScore, thresholds, labels);
     const markerPercent = scoreToBarPercent(finalScore, thresholds);
-    const { annotatedHtml, vocabItems } = renderAnnotatedText(text);
+    const sentenceSpans = buildSentenceSpans(text);
+    const { annotatedHtml, vocabItems } = renderAnnotatedText(text, sentClauseLists, sentenceSpans);
     const whyDrivers = buildWhyThisLevel(overallExtraction.features, predLabel);
-    const sentences = scoreSentences(text, dictionary);
+    const sentences = scoreSentences(sentenceSpans, dictionary);
 
     self.postMessage({
       type: "ANALYZE_RESULT",

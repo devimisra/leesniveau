@@ -5,7 +5,7 @@
 **LeesNiveau** estimates the CEFR reading level (**A1–C2**) of Dutch text entirely in the browser using **WebAssembly (ONNX Runtime Web)**, a dedicated **Web Worker**, and a 128k-entry client-side lexical dictionary—no backend server, API keys, or external NLP runtime required.
 
 ## Key Features
-- **100% Client-Side Inference & Installable Offline PWA:** Extracts 11 deterministic syntactic and lexical features in vanilla JavaScript with bit-exact parity against Python training, runs a compact `XGBRegressor` ONNX model locally, offloads annotation to a Web Worker, and supports standalone installation (`manifest.json`, SVG/PNG icons) with a hybrid network-first / cache-first Service Worker (`v1.6.13`).
+- **100% Client-Side Inference & Installable Offline PWA:** Extracts 11 deterministic syntactic and lexical features in vanilla JavaScript with bit-exact parity against Python training, runs a compact `XGBRegressor` ONNX model locally, offloads annotation to a Web Worker, and supports standalone installation (`manifest.json`, SVG/PNG icons) with a hybrid network-first / cache-first Service Worker (`v1.6.16`).
 - **L2 Curriculum + Native Frequency Signals:** Combines **NT2Lex** textbook CEFR levels (Tack et al., 2018) with multi-sense **Wiktionary** glosses (`kaikki.org`), separable-verb (`scheidbare werkwoorden`) clause reconstruction, compound constituent Zipf decomposition, and `wordfreq` Zipf scores.
 - **Explainable Predictions ("Why this level?"):** Compares the passage's sentence length, long-word ratio, length-invariant Maas lexical repetition ($a^2$), Zipf tail frequency, and mean NT2Lex level against empirical medians and interquartile ranges (`p25–p75`) for the predicted CEFR band, alongside borderline boundary detection (`±0.15`).
 - **Interactive Reader, Sentence Heatmap & `i + 1` Vocabulary Study:** Click any word for a floating definition tooltip (resolving inflections, separable verbs, and unlisted compounds like `industriestrategie` → `industrie + strategie`), set your target CEFR level (`A1`–`B2`) or filter individual **A1–C1** and **Rare / Compound** bands, toggle the **Sentence Heatmap** overlay to spot sentences `+1` or `+2+` levels above your target, upload `.txt` / `.md` / `.srt` files, and export focused study decks to **Anki (`.tsv`)** or **`.csv`**.
@@ -57,9 +57,10 @@ Evaluated via 5-fold Stratified Cross-Validation on 1,099 deduplicated CEFR-grad
 ## Local Development & Testing
 ```bash
 conda activate dutch_tool
-pytest -v                                        # Verify Python ↔ JS parity, ONNX inference & dictionary invariants
-cd scripts && python analyze_features.py && cd .. # Regenerate 5-fold CV metrics & logs/*.png diagnostic plots
-python -m http.server 8000 -d web                # Serve locally at http://localhost:8000
+pytest -v                               # Verify Python ↔ JS parity, ONNX inference, dictionary & cache lockstep
+python scripts/verify_presets.py        # Verify built-in A2/B2/C1 sample presets stay inside their CEFR bands
+python scripts/analyze_features.py      # Regenerate 5-fold CV metrics & logs/*.png diagnostic plots
+python -m http.server 8000 -d web       # Serve locally at http://localhost:8000
 ```
 
 ## License & Data Attributions
