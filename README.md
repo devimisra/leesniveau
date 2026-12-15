@@ -2,6 +2,9 @@
 
 **[Open the Live App](https://devimisra.github.io/leesniveau/)** · Free, private, and works offline (your text never leaves your browser)
 
+![LeesNiveau CEFR score and reading breakdown](assets/screenshot1.jpg)
+![LeesNiveau annotated text and study vocabulary list](assets/screenshot2.jpg)
+
 **LeesNiveau** estimates the CEFR reading level (**A1–C2**) of any Dutch text and highlights the vocabulary worth studying for your level.
 
 ## How to Use
