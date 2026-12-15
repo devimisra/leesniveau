@@ -104,6 +104,9 @@ Evaluated on 1,099 deduplicated CEFR-graded Dutch reference texts (`929` from `l
 
 </details>
 
+## Contributing
+LeesNiveau is free and open-source. Feel free to open an Issue for bugs or quirky Dutch definitions, or fork the repo and submit a Pull Request. Run `pytest -v` before opening a PR to verify dictionary and Python/JS parity checks.
+
 ## License & Data Attributions
 
 - **Source Code (`scripts/`, `tests/`, `web/*.html`, `web/*.css`, `web/*.js`):** Released under the [MIT License](LICENSE).
