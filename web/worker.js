@@ -1,3 +1,4 @@
+import {contextualLookups} from "./context.js?v=1.8.0";
 import {
   preparePassage,
   classifyResolvedEntry,
@@ -7,7 +8,7 @@ import {
   getBorderlineNote,
   scoreToBarPercent,
   escapeHtml
-} from "./features.js?v=1.7.0";
+} from "./features.js?v=1.8.0";
 
 let dictionary = null;
 let modelMeta = null;
@@ -59,29 +60,63 @@ const EXPLAIN_SPECS = [
   }
 ];
 
+// Popups, vocabulary rows and exports share the same per-sense entry.
+function contextualEntry(match, dictionary, meta) {
+  const {lemma, meaning, tag, base} = match;
+  const manual = tag === "Place name" || tag === "Surname";
+  const key = manual ? "name:" + lemma.toLowerCase() : lemma + ":" + tag + ":" + meaning;
+  const resolved = base && resolveWithUiFallback(dictionary, base);
+  const item = resolved && classifyResolvedEntry({...resolved, d: meaning}, base, dictionary, meta);
+  const display = item ?? (manual || base ? {badge: tag, cssKey: "custom"} :
+    {badge: tag, cssKey: "phrase", sortRank: 5});
+  const {badge, cssKey, cefrRank, sortRank} = display;
+  return {key, lemma, meaning, tag: item ? badge + " · " + tag : tag, badge, cssKey, cefrRank, sortRank};
+}
+
 function renderAnnotatedText(text, sentences, dictionary, modelMeta) {
   const vocab = new Map();
+  const contextLookups = [];
+  const lookupIndices = new Map();
   const sentenceTexts = [];
   const html = [];
   let cursor = 0;
   for (const [index, sentence] of sentences.entries()) {
     const context = text.slice(sentence.start, sentence.end).replace(/\s+/g, " ").trim();
     sentenceTexts.push(context);
-    for (const word of sentence.words) {
+    const matches = contextualLookups(text, sentence.words);
+    for (const [i, word] of sentence.words.entries()) {
       const token = text.slice(word.offset, word.offset + word.raw.length);
-      const resolved = word.sep?.resolved ?? resolveWithUiFallback(dictionary, word.raw, word.resolved);
-      const item = classifyResolvedEntry(resolved, word.raw, dictionary, modelMeta, word.comp);
-      if (item && !vocab.has(item.key)) vocab.set(item.key, {...item, sentence: context});
-      const sep = word.sep ? ` data-sep="${escapeHtml(word.sep.resolved.lemma)}"` : "";
-      const hl = item ? ` hl hl-${item.cssKey}` : "";
+      let lookup = "";
+      let hl = "";
+      if (matches[i]) {
+        const info = contextualEntry(matches[i], dictionary, modelMeta);
+        if (!lookupIndices.has(info.key)) {
+          lookupIndices.set(info.key, contextLookups.length);
+          contextLookups.push(info);
+          if (info.sortRank != null) {
+            vocab.set(info.key, {...info, word: info.lemma, definition: info.meaning, sentence: context});
+          }
+        }
+        lookup = ' data-context="' + lookupIndices.get(info.key) + '"';
+        if (info.tag === "Place name" || info.tag === "Surname") {
+          lookup += ' data-word="' + escapeHtml(info.lemma.toLowerCase()) + '"';
+        }
+        if (info.sortRank != null) hl = ' hl hl-' + info.cssKey;
+      } else {
+        const resolved = word.sep?.resolved ?? resolveWithUiFallback(dictionary, word.raw, word.resolved);
+        const item = classifyResolvedEntry(resolved, word.raw, dictionary, modelMeta, word.comp);
+        if (item && !vocab.has(item.key)) vocab.set(item.key, {...item, sentence: context});
+        if (word.sep) lookup = ` data-sep="${escapeHtml(word.sep.resolved.lemma)}"`;
+        if (item) hl = ` hl hl-${item.cssKey}`;
+      }
       const tab = cursor === 0 ? 0 : -1;
       html.push(escapeHtml(text.slice(cursor, word.offset)),
-        `<span role="button" tabindex="${tab}" class="word-token${hl}" data-sent="${index}"${sep}>${escapeHtml(token)}</span>`);
+        `<span role="button" tabindex="${tab}" class="word-token${hl}" data-sent="${index}"${lookup}>${escapeHtml(token)}</span>`);
       cursor = word.offset + word.raw.length;
     }
   }
   html.push(escapeHtml(text.slice(cursor)));
-  return {annotatedHtml: html.join(""), sentenceTexts,
+  return {annotatedHtml: html.join(""), sentenceTexts, contextLookups,
     vocabItems: [...vocab.values()].sort((a,b) => a.sortRank - b.sortRank)};
 }
 

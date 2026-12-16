@@ -12,7 +12,7 @@
   <link rel="icon" type="image/svg+xml" href="./icon.svg" />
   <link rel="icon" type="image/png" sizes="192x192" href="./icon-192.png" />
   <link rel="apple-touch-icon" sizes="192x192" href="./icon-192.png" />
-  <link rel="stylesheet" href="./style.css?v=1.7.0" />
+  <link rel="stylesheet" href="./style.css?v=1.8.0" />
 </head>
 <body>
   <main class="container">
@@ -126,6 +126,7 @@
             <button type="button" class="filter-btn" data-filter="b2" title="Upper-Intermediate: formal &amp; opinion articles"><span class="dot dot-b2"></span>B2</button>
             <button type="button" class="filter-btn" data-filter="c1" title="Advanced: specialized, academic &amp; policy words"><span class="dot dot-c1"></span>C1</button>
             <button type="button" class="filter-btn" data-filter="rare" title="Uncommon words or Dutch compounds not on the A1–C1 curriculum list"><span class="dot dot-rare"></span>Rare / Compound</button>
+            <button type="button" class="filter-btn" data-filter="phrase"><span class="dot dot-phrase"></span>Phrases &amp; abbreviations</button>
           </div>
         </div>
 
@@ -138,10 +139,11 @@
             <li><span class="dot dot-b2"></span><strong>B2 (Upper-Intermediate):</strong> More abstract, formal, or opinion-article vocabulary.</li>
             <li><span class="dot dot-c1"></span><strong>C1 (Advanced):</strong> Specialized, academic, or policy-level vocabulary.</li>
             <li><span class="dot dot-rare"></span><strong>Rare / Compound:</strong> Uncommon words not on the standard A1–C1 Dutch curriculum list—often long Dutch compounds (like <em>industriestrategie</em>) that you can click to see broken down.</li>
+            <li><span class="dot dot-phrase"></span><strong>Phrases and abbreviations</strong> such as <em>Tweede Kamer</em> and <em>AVG</em> have no CEFR label. Select this filter or Show all to see them.</li>
           </ul>
         </details>
 
-        <p class="reader-hint">Click a word for its meaning or to add it to your study list. Use ← and → to move between words, Enter to open and Escape to close.</p>
+        <p class="reader-hint">Click any part of a recognized name or phrase to see the full meaning. Click a word to look it up or add it to your study list. Context helps select meanings, but some words have several possibilities. Use ← and → to move between words, Enter to open and Escape to close.</p>
         <div id="annotatedText" lang="nl" class="annotated-text"></div>
       </div>
 
@@ -191,6 +193,6 @@
     <button id="popupStudyBtn" type="button" class="popup-study-btn">+ Pin to Study List</button>
   </div>
 
-  <script type="module" src="./app.js?v=1.7.0"></script>
+  <script type="module" src="./app.js?v=1.8.0"></script>
 </body>
 </html>

@@ -494,6 +494,14 @@ button,
   outline: 2px solid var(--accent);
 }
 
+.badge-phrase,
+.word-token.hl-phrase {
+  background: #cffafe;
+  color: #155e75;
+}
+
+.annotated-text[data-filter="phrase"] .hl:not(.hl-phrase),
+.annotated-text[data-filter="all"]:not([data-minimum="0"]) .hl-phrase,
 .annotated-text[data-filter="a1"] .hl:not(.hl-a1),
 .annotated-text[data-filter="a2"] .hl:not(.hl-a2),
 .annotated-text[data-filter="b1"] .hl:not(.hl-b1),
@@ -511,6 +519,7 @@ button,
 .annotated-text[data-filter="all"][data-minimum="4"] .hl-b1,
 .annotated-text[data-filter="all"][data-minimum="4"] .hl-b2 {
   background: transparent;
+  color: inherit;
 }
 
 .highlight-controls {
@@ -565,6 +574,7 @@ button,
 .dot-b1 { background: #eab308; }
 .dot-b2 { background: #f97316; }
 .dot-c1 { background: #ef4444; }
+.dot-phrase { background: #0891b2; }
 .dot-rare { background: #8b5cf6; }
 
 .vocab-list {

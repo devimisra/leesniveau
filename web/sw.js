@@ -1,8 +1,8 @@
-const CACHE_NAME = "leesniveau-v1.7.0";
+const CACHE_NAME = "leesniveau-v1.8.0";
 const version = CACHE_NAME.split("-v")[1];
 const ASSETS = [
   "./index.html", "./manifest.json", "./icon.svg", "./icon-192.png", "./icon-512.png",
-  ...["style.css", "app.js", "features.js", "uploads.js", "worker.js",
+  ...["style.css", "app.js", "features.js", "context.js", "context-data.js", "uploads.js", "worker.js",
       "model_meta.json", "leesniveau_model.onnx", "dictionary.json"]
     .map(file => `./${file}?v=${version}`),
   "./vendor/ort.wasm.min.mjs", "./vendor/ort-wasm-simd-threaded.mjs",

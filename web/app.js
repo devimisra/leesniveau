@@ -1,7 +1,7 @@
-import { escapeHtml } from "./features.js?v=1.7.0";
-import { normalizeUpload } from "./uploads.js?v=1.7.0";
+import { escapeHtml } from "./features.js?v=1.8.0";
+import { normalizeUpload } from "./uploads.js?v=1.8.0";
 
-const APP_VERSION = "1.7.0";
+const APP_VERSION = "1.8.0";
 
 const SAMPLE_TEXTS = {
   a2:
@@ -68,10 +68,12 @@ const popupStudyBtnEl = document.getElementById("popupStudyBtn");
 let revision = 0;
 let lookupId = 0;
 let popupAnchor = null;
+let popupScrollY = 0;
 let ready = false;
 let worker = null;
 let lastVocabItems = [];
 let lastSentenceTexts = [];
+let lastContextLookups = [];
 const customVocabMap = new Map();
 const removedVocabKeys = new Set();
 let activePopupItem = null;
@@ -176,7 +178,7 @@ function renderWhyDrivers(predLabel, drivers) {
 function getVisibleVocabItems(vocabItems) {
   const base =
     activeVocabFilter === "all"
-      ? vocabItems.filter(item => (item.cefrRank ?? 2) >= minCefrRank)
+      ? vocabItems.filter(item => item.cssKey === "phrase" ? minCefrRank === 0 : (item.cefrRank ?? 2) >= minCefrRank)
       : vocabItems.filter(item => item.cssKey === activeVocabFilter);
 
   const visible = base.filter(item => !removedVocabKeys.has(item.key));
@@ -287,6 +289,7 @@ function invalidate() {
   annotatedTextEl.replaceChildren();
   lastVocabItems = [];
   lastSentenceTexts = [];
+  lastContextLookups = [];
   removedVocabKeys.clear();
   customVocabMap.clear();
   vocabListEl.replaceChildren();
@@ -329,6 +332,7 @@ async function runGrade() {
     renderChunkSummary(res.chunkSummary);
     renderWhyDrivers(res.predLabel, res.whyDrivers);
     lastSentenceTexts = res.sentenceTexts || [];
+    lastContextLookups = res.contextLookups || [];
     annotatedTextEl.innerHTML = res.annotatedHtml;
     lastVocabItems = res.vocabItems;
     applyVocabFilter();
@@ -364,13 +368,14 @@ annotatedTextEl.addEventListener("click", async e => {
   const id = ++lookupId;
   let info;
   try {
-    info = await callWorker("LOOKUP_WORD", { word, sepLemma });
+    info = lastContextLookups[span.dataset.context] ?? await callWorker("LOOKUP_WORD", { word, sepLemma });
   } catch (error) {
     if (id === lookupId) statusEl.textContent = `Lookup failed. ${error.message}`;
     return;
   }
   if (id !== lookupId || !span.isConnected) return;
   popupAnchor = span;
+  popupScrollY = window.scrollY;
   annotatedTextEl.querySelector('[tabindex="0"]')?.setAttribute("tabindex", "-1");
   span.tabIndex = 0;
   popupWordEl.textContent = info.lemma;
@@ -475,7 +480,8 @@ document.addEventListener("click", e => {
 window.addEventListener(
   "scroll",
   () => {
-    if (!popupEl.hidden) closePopup();
+    // A scroll queued before a synchronous contextual lookup may arrive after it opens.
+    if (!popupEl.hidden && window.scrollY !== popupScrollY) closePopup();
   },
   { passive: true }
 );
@@ -510,10 +516,15 @@ exportAnkiBtn.addEventListener("click", () => {
   const items = getVisibleVocabItems(lastVocabItems);
   if (!items.length) return;
   const cleanTsv = val => String(val ?? "").replace(/[\t\r\n]+/g, " ").trim();
-  const lines = items.map(
-    item =>
-      `${cleanTsv(item.word)}\t${cleanTsv(item.definition)}\t${cleanTsv(item.badge)}\t${cleanTsv(item.sentence)}`
-  );
+  // Keep the first field distinct when exporting two senses of one word.
+  const counts = new Map(), seen = new Map();
+  for (const {word} of items) counts.set(word, (counts.get(word) ?? 0) + 1);
+  const lines = items.map(item => {
+    const n = (seen.get(item.word) ?? 0) + 1;
+    seen.set(item.word, n);
+    const front = counts.get(item.word) > 1 ? item.word + " (" + n + ")" : item.word;
+    return [front, item.definition, item.badge, item.sentence].map(cleanTsv).join("\t");
+  });
   downloadBlob(lines.join("\n"), "text/tab-separated-values;charset=utf-8", "leesniveau_vocab.tsv");
 });
 

@@ -88,7 +88,7 @@ def test_web_version_lockstep():
     version = app_match.group(1)
     assert sw_match.group(1) == version, f"sw.js CACHE_NAME ({sw_match.group(1)}) != APP_VERSION ({version})"
 
-    for fname in ("index.html", "app.js", "worker.js"):
+    for fname in ("index.html", "app.js", "worker.js", "context.js"):
         text = (WEB_DIR / fname).read_text(encoding="utf-8")
         found = re.findall(r"\?v=([0-9]+\.[0-9]+\.[0-9]+)", text)
         assert found, f"Expected ?v= query tags in web/{fname}"

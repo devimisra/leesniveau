@@ -54,7 +54,59 @@ async function main() {
     }
     await sample("a2", /^A2$/);
     await sample("b2", /^B[12]$/);
+    // The news preset ends with Den Haag. Either word should open the same city.
+    assert.equal(await page.locator('#vocabList').getByText("den", {exact:true}).count(), 0);
+    for (const word of ["Den", "Haag"]) {
+      await page.getByRole("button", {name:word, exact:true}).click();
+      await page.waitForSelector("#wordPopup:visible");
+      assert.equal(await page.textContent("#popupWord"), "Den Haag");
+      assert.equal(await page.textContent("#popupMeta"), "Place name");
+      assert.equal(await page.textContent("#popupDef"), "The Hague");
+      if (word === "Den") await page.click("#popupStudyBtn");
+      await page.keyboard.press("Escape");
+    }
+    for (const selector of ["#exportCsvBtn", "#exportAnkiBtn"]) {
+      const [download] = await Promise.all([page.waitForEvent("download"),page.click(selector)]);
+      const output = await fs.readFile(await download.path(), "utf8");
+      assert.match(output, /Den Haag.*The Hague.*vanuit Den Haag\./);
+      assert.doesNotMatch(output, /pine tree/);
+    }
     await sample("c1", /^C1$/);
+    await page.fill("#textInput", "Ik woon in Leiden. De Tweede Kamer stemt. Ik zit op de bank. De bank geeft rente.");
+    await page.click("#gradeBtn");
+    await page.waitForSelector("#resultsSection:visible");
+    async function checkMeaning(token, index, lemma, definition) {
+      await page.getByRole("button", {name:token, exact:true}).nth(index).click();
+      await page.waitForSelector("#wordPopup:visible");
+      assert.equal(await page.textContent("#popupWord"), lemma);
+      assert.match(await page.textContent("#popupDef"), definition);
+      await page.keyboard.press("Escape");
+    }
+    await checkMeaning("woon", 0, "wonen", /^to live/);
+    await checkMeaning("Leiden", 0, "Leiden", /place name/);
+    await checkMeaning("bank", 0, "bank", /sofa/);
+    await checkMeaning("bank", 1, "bank", /financial/);
+    for (const word of ["Tweede", "Kamer"]) {
+      await checkMeaning(word, 0, "Tweede Kamer", /Dutch parliament/);
+    }
+    for (const selector of ["#exportCsvBtn", "#exportAnkiBtn"]) {
+      const [download] = await Promise.all([page.waitForEvent("download"),page.click(selector)]);
+      const output = await fs.readFile(await download.path(), "utf8");
+      assert.match(output, /bank.*sofa.*Ik zit op de bank\./);
+      assert.match(output, /bank.*financial.*De bank geeft rente\./);
+      assert.match(output, /Tweede Kamer.*parliament.*De Tweede Kamer stemt\./);
+      assert.doesNotMatch(output, /to lead|domicile|physical chamber/);
+      if (selector === "#exportAnkiBtn") {
+        assert.match(output, /^bank \(1\)\tbench/m);
+        assert.match(output, /^bank \(2\)\tbank \(financial/m);
+      }
+    }
+    await page.selectOption("#learnerLevelSelect", "2");
+    assert.doesNotMatch(await page.textContent("#vocabList"), /Tweede Kamer/);
+    await page.click('[data-filter="phrase"]');
+    assert.equal(await page.locator("#vocabList .vocab-item").count(), 1);
+    assert.match(await page.textContent("#vocabList"), /Tweede Kamer/);
+    await page.selectOption("#learnerLevelSelect", "0");
     await page.fill("#textInput", "Dr. Jansen leest bijv. de krant. Ik las een boek.");
     await page.click("#gradeBtn");
     await page.waitForSelector("#resultsSection:visible");
@@ -87,6 +139,7 @@ async function main() {
     await page.reload();
     await ready();
     await sample("a2", /^A2$/);
+    await checkMeaning("Kijkers", 0, "kijker", /^viewer/);
     await page.fill("#textInput", "De minister stelde het besluit uit. ".repeat(80));
     await page.click("#gradeBtn");
     await page.waitForSelector("#chunkSummaryBar:visible");
@@ -126,7 +179,7 @@ async function main() {
     assert.ok(footer.includes("App v" + next), footer);
     await sample("c1", /^C1$/);
     assert.deepEqual(errors, []);
-    console.log("Chrome passed online/offline grading, samples, keyboard, lookup, exports, Clear, uploads, sections and offline upgrade.");
+    console.log("Chrome passed online/offline grading, samples, keyboard, contextual lookup, filters, exports, Clear, uploads, sections and offline upgrade.");
   } finally {
     await browser.close();
   }
