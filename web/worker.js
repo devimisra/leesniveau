@@ -1,4 +1,4 @@
-import {contextualLookups} from "./context.js?v=1.8.0";
+import {contextualLookups} from "./context.js?v=1.8.1";
 import {
   preparePassage,
   classifyResolvedEntry,
@@ -8,7 +8,7 @@ import {
   getBorderlineNote,
   scoreToBarPercent,
   escapeHtml
-} from "./features.js?v=1.8.0";
+} from "./features.js?v=1.8.1";
 
 let dictionary = null;
 let modelMeta = null;
@@ -84,6 +84,13 @@ function renderAnnotatedText(text, sentences, dictionary, modelMeta) {
     const context = text.slice(sentence.start, sentence.end).replace(/\s+/g, " ").trim();
     sentenceTexts.push(context);
     const matches = contextualLookups(text, sentence.words);
+    // A phrase can supersede a guessed verb/particle pair. Release its other
+    // half too, e.g. "weer" in "loopt vertraging op door het weer".
+    const superseded = new Set();
+    matches.forEach((match, i) => {
+      const pair = sentence.words[i].sep;
+      if (match && pair) superseded.add(pair.resolved);
+    });
     for (const [i, word] of sentence.words.entries()) {
       const token = text.slice(word.offset, word.offset + word.raw.length);
       let lookup = "";
@@ -103,10 +110,11 @@ function renderAnnotatedText(text, sentences, dictionary, modelMeta) {
         }
         if (info.sortRank != null) hl = ' hl hl-' + info.cssKey;
       } else {
-        const resolved = word.sep?.resolved ?? resolveWithUiFallback(dictionary, word.raw, word.resolved);
+        const sep = word.sep && !superseded.has(word.sep.resolved) ? word.sep : null;
+        const resolved = sep?.resolved ?? resolveWithUiFallback(dictionary, word.raw, word.sep ? undefined : word.resolved);
         const item = classifyResolvedEntry(resolved, word.raw, dictionary, modelMeta, word.comp);
         if (item && !vocab.has(item.key)) vocab.set(item.key, {...item, sentence: context});
-        if (word.sep) lookup = ` data-sep="${escapeHtml(word.sep.resolved.lemma)}"`;
+        if (sep) lookup = ` data-sep="${escapeHtml(sep.resolved.lemma)}"`;
         if (item) hl = ` hl hl-${item.cssKey}`;
       }
       const tab = cursor === 0 ? 0 : -1;

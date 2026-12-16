@@ -1,5 +1,5 @@
 // Display-only hints. Never change the tokens or features used to score a passage.
-import {places, nouns} from "./context-data.js?v=1.8.0";
+import {places, nouns} from "./context-data.js?v=1.8.1";
 
 const nounHeads = new Set(nouns);
 // Skip common headings and compass directions that also occur as place names.
@@ -93,6 +93,43 @@ function sense(lemma, meaning, tag) {
   return {lemma, meaning, tag, base: lemma.toLowerCase()};
 }
 
+// A subject, adverb or duration may separate parts of an expression.
+// Keep intervening words clickable and stop at punctuation or a new clause.
+const delay = {lemma: "vertraging oplopen", meaning: "to experience a delay, to be delayed", tag: "Phrase"};
+const worry = {lemma: "zich zorgen maken", meaning: "to worry, to be concerned", tag: "Phrase"};
+const advocate = {lemma: "pleiten voor", meaning: "to advocate for, to call for", tag: "Phrase"};
+
+function markExpressions(lower, joined, matches) {
+  function earlier(i, pattern, limit) {
+    for (let j = i - 1; j >= 0 && i - j <= limit && joined[j + 1]; j--) {
+      if (pattern.test(lower[j])) return j;
+      if (/^(en|of|maar|want|dat|omdat|terwijl|met|zonder|na|door|bij|op|vanwege)$/.test(lower[j])) break;
+    }
+    return -1;
+  }
+  for (let i = 0; i < lower.length; i++) {
+    const next = joined[i + 1] ? lower[i + 1] : "";
+    if (/^vertraging(en)?$/.test(lower[i])) {
+      if (/^(oploop|oploopt|oplopen|opliep|opliepen|opgelopen)$/.test(next)) {
+        matches[i] = matches[i + 1] = delay;
+      } else if (next === "op") {
+        const verb = earlier(i, /^(loop|loopt|lopen|liep|liepen)$/, 8);
+        if (verb >= 0) matches[verb] = matches[i] = matches[i + 1] = delay;
+      }
+    } else if (lower[i] === "zorgen") {
+      const pronoun = earlier(i, /^(me|mij|je|zich|ons)$/, 5);
+      if (pronoun < 0) continue;
+      const verb = /^(maken|maakt|maak|maakte|maakten|gemaakt)$/.test(next) ? i + 1 :
+        earlier(pronoun, /^(maak|maakt|maken|maakte|maakten)$/, 4);
+      if (verb >= 0) matches[verb] = matches[pronoun] = matches[i] = worry;
+    } else if (/^(pleit|pleiten|pleitte|pleitten|gepleit)$/.test(lower[i])) {
+      let j = i + 1;
+      while (joined[j] && /^(daarom|nu|ook|al|langer|juist|steeds|weer|opnieuw|nadrukkelijk)$/.test(lower[j])) j++;
+      if (joined[j] && lower[j] === "voor") matches[i] = matches[j] = advocate;
+    }
+  }
+}
+
 function wordSense(text, words, i, lower, joined) {
   const raw = words[i].raw, word = lower[i];
   const prev = joined[i] ? lower[i - 1] : "";
@@ -106,6 +143,14 @@ function wordSense(text, words, i, lower, joined) {
     return {lemma: raw, meaning: raw + " (place name)", tag: "Place name"};
   }
   if (words[i].sep) return null;
+  if (/^huurwoning(en)?$/.test(word)) return sense("huurwoning", "rental property, rented home", "Noun");
+  // The dictionary merges the verb with the plural of a noun meaning "stye".
+  // Keep the separate verb opstijgen and the noun steeg (alley) intact.
+  if (/^(stijgen|stijgt|stijgende?|gestegen)$/.test(word) ||
+      (word === "stijg" && (prev === "ik" || /^(ik|je|jij)$/.test(next))) ||
+      (/^(steeg|stegen)$/.test(word) && /^(prij(s|zen)|kosten|bouwkosten|huur|huren|rente|temperatuur|aantal|vraag|loon|lonen)$/.test(prev))) {
+    return sense("stijgen", "to rise, to increase, to climb", "Verb");
+  }
   if (firstPerson.has(word) && (prev === "ik" || /^(ik|jij|je)$/.test(next))) {
     return sense(...firstPerson.get(word), "Verb");
   }
@@ -181,7 +226,9 @@ export function contextualLookups(text, words) {
   const joined = words.map((w, i) => i > 0 &&
     /^\s+$/.test(text.slice(words[i-1].offset + words[i-1].raw.length, w.offset)));
   const matches = new Array(words.length);
+  markExpressions(lower, joined, matches);
   for (let i = 0; i < words.length; i++) {
+    if (matches[i]) continue;
     let match, end = i;
     if (starts.has(lower[i])) {
       let name = words[i].raw;

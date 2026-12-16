@@ -52,8 +52,24 @@ async function main() {
       await page.waitForSelector("#resultsSection:visible");
       assert.match(await page.textContent("#levelBadge"), expected);
     }
+    async function checkMeaning(token, index, lemma, definition) {
+      await page.getByRole("button", {name:token, exact:true}).nth(index).click();
+      await page.waitForSelector("#wordPopup:visible");
+      assert.equal(await page.textContent("#popupWord"), lemma);
+      assert.match(await page.textContent("#popupDef"), definition);
+      await page.keyboard.press("Escape");
+    }
     await sample("a2", /^A2$/);
     await sample("b2", /^B[12]$/);
+    assert.equal(await page.textContent("#wordCount"), "49");
+    await checkMeaning("zorgen", 0, "zich zorgen maken", /^to worry/);
+    await checkMeaning("pleiten", 0, "pleiten voor", /^to advocate for/);
+    await checkMeaning("huurwoningen", 0, "huurwoning", /^rental property/);
+    await checkMeaning("gestegen", 0, "stijgen", /^to rise, to increase/);
+    for (const token of ["lopen", "vertraging", "op"]) {
+      await checkMeaning(token, 0, "vertraging oplopen", /to experience a delay/);
+    }
+    await checkMeaning("projecten", 0, "project", /project/);
     // The news preset ends with Den Haag. Either word should open the same city.
     assert.equal(await page.locator('#vocabList').getByText("den", {exact:true}).count(), 0);
     for (const word of ["Den", "Haag"]) {
@@ -69,19 +85,15 @@ async function main() {
       const [download] = await Promise.all([page.waitForEvent("download"),page.click(selector)]);
       const output = await fs.readFile(await download.path(), "utf8");
       assert.match(output, /Den Haag.*The Hague.*vanuit Den Haag\./);
-      assert.doesNotMatch(output, /pine tree/);
+      assert.match(output, /huurwoning.*rental property/);
+      assert.match(output, /stijgen.*to rise, to increase/);
+      assert.match(output, /vertraging oplopen.*to experience a delay/);
+      assert.doesNotMatch(output, /pine tree|tenement|eyelid|to run/);
     }
     await sample("c1", /^C1$/);
     await page.fill("#textInput", "Ik woon in Leiden. De Tweede Kamer stemt. Ik zit op de bank. De bank geeft rente.");
     await page.click("#gradeBtn");
     await page.waitForSelector("#resultsSection:visible");
-    async function checkMeaning(token, index, lemma, definition) {
-      await page.getByRole("button", {name:token, exact:true}).nth(index).click();
-      await page.waitForSelector("#wordPopup:visible");
-      assert.equal(await page.textContent("#popupWord"), lemma);
-      assert.match(await page.textContent("#popupDef"), definition);
-      await page.keyboard.press("Escape");
-    }
     await checkMeaning("woon", 0, "wonen", /^to live/);
     await checkMeaning("Leiden", 0, "Leiden", /place name/);
     await checkMeaning("bank", 0, "bank", /sofa/);

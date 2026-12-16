@@ -2,8 +2,8 @@
 
 **[Open the Live App](https://devimisra.github.io/leesniveau/)** · Free, private, and available offline after setup
 
-![LeesNiveau CEFR score and reading breakdown](assets/screenshot1.jpg)
-![LeesNiveau annotated text and study vocabulary list](assets/screenshot2.jpg)
+![LeesNiveau grades a 49-word Dutch news sample at B2 and shows the reading statistics](assets/screenshot1.png)
+![Color-coded vocabulary and study list with the place name Den Haag translated as The Hague](assets/screenshot2.png)
 
 **LeesNiveau** estimates the CEFR reading level (**A1–C2**) of any Dutch text and highlights the vocabulary worth studying for your level.
 
@@ -12,7 +12,7 @@
 2. **Choose your current Dutch level** (`A1`–`B2`) to focus highlights on words slightly above your level, or filter by a specific CEFR band.
 3. **Read and study:**
    - **Click a word** for its English meaning and, when available, its Dutch base form and frequency. Try *stelde … uit* → *uitstellen* or *industriestrategie* → *industrie + strategie*.
-   - **Click any part of a recognized name or phrase**. Both words in *Den Haag* open *The Hague*. You can add places and surnames to your list manually. Use **Phrases & abbreviations** or **Show all** for entries such as *Tweede Kamer* and *AVG* that have no CEFR label.
+   - **Click any part of a recognized name or phrase**. Both words in *Den Haag* open *The Hague*. In the news sample, click *lopen*, *vertraging* or *op* to see the full expression *vertraging oplopen* (“to experience a delay”). You can add places and surnames to your list manually. Use **Phrases & abbreviations** or **Show all** for entries such as *Tweede Kamer* and *AVG* that have no CEFR label.
    - Click **Export Anki (`.tsv`)** or **Export CSV** to save your filtered study words along with their definitions and example sentences from the text.
 
 ## Run Locally
@@ -75,7 +75,7 @@ Passages over 350 words are grouped into sections of roughly 200 words. The work
 
 Vocabulary hints run locally after scoring. Curated phrases, Dutch place names, grammatical patterns and nearby words help choose an English meaning. For example, try *Ik woon in Leiden. Ik zit op de bank. De bank geeft rente op mijn spaargeld.* The study list keeps the two meanings of *bank* with their own example sentences. When you export both senses together, the Anki file labels them *bank (1)* and *bank (2)*. A standalone *den* keeps its tree meaning. These rules cover selected cases and can miss names or choose the wrong meaning, especially with unusual capitalization or little context. Manually pinned vocabulary stays in the study list and exports across filters.
 
-Service Worker (`v1.8.0`) installs the entire release, including the dictionary, model, JavaScript and WASM files. Open the app online and let setup finish before going offline. Close other open tabs of the app to activate a newly installed release. When changing deployed files, bump the app version, cache name and versioned URLs together.
+Service Worker (`v1.8.1`) installs the entire release, including the dictionary, model, JavaScript and WASM files. Open the app online and let setup finish before going offline. Close other open tabs of the app to activate a newly installed release. When changing deployed files, bump the app version, cache name and versioned URLs together.
 
 ### Model 1.7.0 evaluation
 

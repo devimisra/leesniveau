@@ -47,6 +47,16 @@ for (const [sentence, lemma, definition] of [
   ["We bestuderen de Franse Revolutie.", "Franse Revolutie", /^French Revolution$/],
   ["Ze wonen in de Lage Landen.", "Lage Landen", /^Low Countries$/],
   ["De Verenigde Staten van Amerika.", "Verenigde Staten van Amerika", /^United States of America$/],
+  ["Gemeenten maken zich steeds meer zorgen over de huur.", "zich zorgen maken", /^to worry/],
+  ["Ik heb me zorgen gemaakt.", "zich zorgen maken", /^to worry/],
+  ["Ze pleiten daarom voor steun.", "pleiten voor", /^to advocate for/],
+  ["Ze pleiten voor steun.", "pleiten voor", /^to advocate for/],
+  ["Een betaalbare huurwoning.", "huurwoning", /^rental property/],
+  ["Betaalbare huurwoningen zijn schaars.", "huurwoning", /^rental property/],
+  ["De bouwkosten zijn gestegen.", "stijgen", /^to rise, to increase/],
+  ["De kosten stijgen.", "stijgen", /^to rise, to increase/],
+  ["De huur steeg.", "stijgen", /^to rise, to increase/],
+  ["De prijzen stegen.", "stijgen", /^to rise, to increase/],
   ["Nederlandse gemeenten werken samen.", "Nederlands", /^Dutch$/],
   ["Chinese steden groeien.", "Chinees", /^Chinese$/],
   ["Ik woon in Utrecht.", "wonen", /^to live/],
@@ -76,6 +86,8 @@ for (const [sentence, lemma, definition] of [
 for (const [sentence, key, meaning] of [
   ["Zij leiden het team.", "leiden", /to lead/],
   ["Leiden zij het team?", "leiden", /to lead/],
+  ["Een smalle steeg.", "steeg", /alley/],
+  ["De vliegtuigen stijgen op.", "opstijgen", /take off|ascend/],
   ["Mijn kamer is klein.", "kamer", /room/],
   ["Ik slaap in de tweede kamer.", "kamer", /room/],
   ["Hij is rijk.", "rijk", /rich/],
@@ -87,6 +99,29 @@ for (const [sentence, key, meaning] of [
   const passage = await grade(sentence);
   assert.match(passage.vocabItems.find(item => item.key === key)?.definition ?? "", meaning, sentence);
 }
+for (const [sentence, parts] of [
+  ["Daardoor lopen veel projecten vertraging op door gestegen bouwkosten.", ["lopen", "vertraging", "op"]],
+  ["De trein loopt vertraging op door het weer.", ["loopt", "vertraging", "op"]],
+  ["Ik loop vertraging op.", ["loop", "vertraging", "op"]],
+  ["Wij liepen twintig minuten vertraging op.", ["liepen", "vertraging", "op"]],
+  ["De trein heeft vertraging opgelopen.", ["vertraging", "opgelopen"]],
+  ["Ik verwacht dat hij vertraging oploopt.", ["vertraging", "oploopt"]]
+]) {
+  const passage = await grade(sentence);
+  const items = passage.vocabItems.filter(i => i.word === "vertraging oplopen");
+  assert.equal(items.length, 1, sentence);
+  assert.match(items[0].definition, /to experience a delay/);
+  assert.equal(items[0].sentence, sentence);
+  assert.ok(!passage.vocabItems.some(i => ["lopen", "oplopen", "vertraging", "weerlopen"].includes(i.word)));
+  const tokens = [...passage.annotatedHtml.matchAll(/data-context="(\d+)">([^<]+)<\/span>/g)];
+  assert.deepEqual(tokens.filter(m => passage.contextLookups[m[1]].key === items[0].key).map(m => m[2]), parts);
+}
+for (const sentence of ["Wij lopen met vertraging op het pad.", "Ze lopen, vertraging op de weg.",
+                        "Ze lopen en er is vertraging op de weg.", "Wij lopen naar de trein. Vertraging op het spoor."]) {
+  assert.ok(!(await grade(sentence)).vocabItems.some(i => i.word === "vertraging oplopen"), sentence);
+}
+const unrelated = await grade("Wij zorgen voor de kinderen. Zij maken plannen. Hij pleit tegen het voorstel.");
+assert.ok(!unrelated.vocabItems.some(i => ["zich zorgen maken", "pleiten voor"].includes(i.word)));
 const banks = await grade("De bank geeft rente op mijn spaargeld. Ik zit op de bank.");
 const entries = banks.vocabItems.filter(i => i.word === "bank");
 assert.equal(entries.length, 2);
