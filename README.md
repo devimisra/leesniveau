@@ -12,7 +12,8 @@
 2. **Choose your current Dutch level** (`A1`–`B2`) to focus highlights on words slightly above your level, or filter by a specific CEFR band.
 3. **Read and study:**
    - **Click a word** for its English meaning and, when available, its Dutch base form and frequency. Try *stelde … uit* → *uitstellen* or *industriestrategie* → *industrie + strategie*.
-   - **Click any part of a recognized name or phrase**. Both words in *Den Haag* open *The Hague*. In the news sample, click *lopen*, *vertraging* or *op* to see the full expression *vertraging oplopen* (“to experience a delay”). You can add places and surnames to your list manually. Use **Phrases & abbreviations** or **Show all** for entries such as *Tweede Kamer* and *AVG* that have no CEFR label.
+   - Try *In Dieren wonen veel dieren.* Click *Dieren* for the town and *dieren* for “animals.” The popup also shows the base form *dier*. Recognized names stay out of automatic vocabulary lists unless you pin them.
+   - **Click any part of a recognized name or phrase**. Both words in *Den Haag* open *The Hague*. In the news sample, click *lopen*, *vertraging* or *op* to see the full expression *vertraging oplopen* (“to experience a delay”). Use **Phrases & abbreviations** or **Show all** for entries such as *Tweede Kamer* and *AVG* that have no CEFR label.
    - Click **Export Anki (`.tsv`)** or **Export CSV** to save your filtered study words along with their definitions and example sentences from the text.
 
 ## Run Locally
@@ -56,9 +57,11 @@ python scripts/analyze_features.py
 python scripts/verify_presets.py
 ```
 
-These commands use the shipped dictionary. To rebuild it, place the Dutch Wiktionary JSONL and NT2Lex CGN TSV at `data/kaikki.org-dictionary-Dutch.jsonl` and `data/NT2Lex-CGN-v01.tsv`, then run `python scripts/build_dict.py` **before** collecting supplemental texts or training. The builder regenerates `web/dictionary.json`, including CEFR enrichment. The separate enrichment entry point also rebuilds from source so inherited levels never seed another pass.
+These commands use the shipped dictionary. To rebuild it, place the Dutch Wiktionary JSONL and NT2Lex CGN TSV at `data/kaikki.org-dictionary-Dutch.jsonl` and `data/NT2Lex-CGN-v01.tsv`, then run `python scripts/build_dict.py` **before** collecting supplemental texts or training. The builder regenerates `web/dictionary.json` and `web/context-data.js` together. It uses part of speech and case to distinguish ordinary inflections from names, follows dictionary cross-references and applies reviewed English meanings from `scripts/learner_glosses.py`. The separate enrichment entry point also rebuilds from source so inherited levels never seed another pass.
 
-Run `python scripts/build_context.py` after rebuilding the dictionary to refresh the place and noun lists in `web/context-data.js` from the same Wiktionary dump. Changes to display hints alone do not require model training.
+Run `npm test` to check the published dictionary and contrasting examples. The tests flag unresolved “synonym of” entries at all curriculum levels and check whether A1–A2 place and surname definitions can become automatic study cards. Add a sentence with the intended meaning and a contrasting use to `tests/vocabulary.mjs` when fixing an ambiguity.
+
+For a context-only refresh, run `python scripts/build_context.py` against the same dump. Changing the compiled dictionary also changes the training fingerprint, so rerun training before regenerating model diagnostics.
 
 The ELG download pins the source revision. The supplementary collector preserves previously collected passages and fills missing quotas from remote shards. Those shards can change. Keep the local data snapshot to reproduce a particular training run. Training writes the selected configuration and corpus/dictionary fingerprint to `web/model_meta.json`. Diagnostics reuse `model/validation.npz` from that run and reject mismatched data.
 
@@ -75,7 +78,7 @@ Passages over 350 words are grouped into sections of roughly 200 words. The work
 
 Vocabulary hints run locally after scoring. Curated phrases, Dutch place names, grammatical patterns and nearby words help choose an English meaning. For example, try *Ik woon in Leiden. Ik zit op de bank. De bank geeft rente op mijn spaargeld.* The study list keeps the two meanings of *bank* with their own example sentences. When you export both senses together, the Anki file labels them *bank (1)* and *bank (2)*. A standalone *den* keeps its tree meaning. These rules cover selected cases and can miss names or choose the wrong meaning, especially with unusual capitalization or little context. Manually pinned vocabulary stays in the study list and exports across filters.
 
-Service Worker (`v1.8.1`) installs the entire release, including the dictionary, model, JavaScript and WASM files. Open the app online and let setup finish before going offline. Close other open tabs of the app to activate a newly installed release. When changing deployed files, bump the app version, cache name and versioned URLs together.
+Service Worker (`v1.9.0`) installs the entire release, including the dictionary, model, JavaScript and WASM files. Open the app online and let setup finish before going offline. Close other open tabs of the app to activate a newly installed release. When changing deployed files, bump the app version, cache name and versioned URLs together.
 
 ### Model 1.7.0 evaluation
 
@@ -103,7 +106,7 @@ Training checks Python and JavaScript features on every passage at float32 preci
 │   ├── app.js            # UI state, keyboard navigation and study exports
 │   ├── features.js       # Shared Dutch tokenizer, separable-verb & compound engine, 11-feature extractor
 │   ├── context.js        # Phrase matching and context-sensitive vocabulary hints
-│   ├── context-data.js   # Generated place names and noun lemmas
+│   ├── context-data.js   # Generated place names, surnames and word forms
 │   ├── worker.js         # Dictionary, batched ONNX inference, annotation and lookups
 │   ├── sw.js             # Versioned offline installation and cache
 │   ├── manifest.json     # Standalone PWA install metadata

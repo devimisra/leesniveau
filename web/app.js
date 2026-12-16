@@ -1,7 +1,7 @@
-import { escapeHtml } from "./features.js?v=1.8.1";
-import { normalizeUpload } from "./uploads.js?v=1.8.1";
+import { escapeHtml } from "./features.js?v=1.9.0";
+import { normalizeUpload } from "./uploads.js?v=1.9.0";
 
-const APP_VERSION = "1.8.1";
+const APP_VERSION = "1.9.0";
 
 const SAMPLE_TEXTS = {
   a2:

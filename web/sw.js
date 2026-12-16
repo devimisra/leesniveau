@@ -1,4 +1,4 @@
-const CACHE_NAME = "leesniveau-v1.8.1";
+const CACHE_NAME = "leesniveau-v1.9.0";
 const version = CACHE_NAME.split("-v")[1];
 const ASSETS = [
   "./index.html", "./manifest.json", "./icon.svg", "./icon-192.png", "./icon-512.png",

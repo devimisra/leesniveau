@@ -1,7 +1,14 @@
 // Display-only hints. Never change the tokens or features used to score a passage.
-import {places, nouns} from "./context-data.js?v=1.8.1";
+import {places, nouns, familyNames, givenNames, nameOnly} from "./context-data.js?v=1.9.0";
 
 const nounHeads = new Set(nouns);
+const familyNameSet = new Set(familyNames);
+// Several short given names are also common sentence starters.
+const givenNameSet = new Set(givenNames.filter(name =>
+  !/^(De|Het|Een|Die|Dit|Dat|Met|Van|En|In|Op|Ik|Je|We|Zij|Er|Hij|Ja|Nu|Als|Ook)$/.test(name)));
+const properOnly = new Map(nameOnly.map(name => [name.toLowerCase(), name]));
+const titles = /^(meneer|mevrouw|heer|familie|dokter|professor|dhr|mw|dr)$/;
+const risingSubject = /(?:prijzen|kosten|huren|lonen|cijfers|aantallen|tarieven|inkomsten|uitgaven|temperaturen|koersen|verkopen|percentages|waarden|rentes|aandelen|winsten|omzetten)$|^(prijs|huur|rente|temperatuur|aantal|vraag|loon)$/;
 // Skip common headings and compass directions that also occur as place names.
 const towns = new Set(places.filter(name =>
   !name.includes(" ") && !/^(Een|Echt|Oost|West|Zuid|Noord|Rijk)$/.test(name)));
@@ -37,6 +44,8 @@ for (const [name, meaning] of Object.entries({
   "West-Romeinse Rijk": "Western Roman Empire",
   "Oost-Romeinse Rijk": "Eastern Roman Empire",
   "Spaanse Rijk": "Spanish Empire",
+  "Partij voor de Dieren": "Party for the Animals (Dutch political party)",
+  "Romeinse Keizerrijk": "Roman Empire",
   "Romeinse Rijk": "Roman Empire",
   "Heilige Roomse Rijk": "Holy Roman Empire",
   "Britse Rijk": "British Empire",
@@ -134,6 +143,20 @@ function wordSense(text, words, i, lower, joined) {
   const raw = words[i].raw, word = lower[i];
   const prev = joined[i] ? lower[i - 1] : "";
   const next = joined[i + 1] ? lower[i + 1] : "";
+  // Names with no ordinary dictionary reading stay clickable and can be
+  // pinned, but never receive a CEFR card from a coincidental word split.
+  const proper = properOnly.get(word);
+  if (proper) {
+    const meaning = words[i].resolved?.d ?? proper;
+    const tag = /^(?:a |an )?surname\b/i.test(meaning) ? "Surname" : "Place name";
+    return {lemma: proper, meaning, tag};
+  }
+  if (familyNameSet.has(raw) && (titles.test(prev) || (prev && givenNameSet.has(words[i - 1].raw)))) {
+    return {lemma: raw, meaning: "Family name", tag: "Surname"};
+  }
+  if (raw === "Maas" && prev === "de") {
+    return {lemma: raw, meaning: "Meuse (river)", tag: "Place name"};
+  }
   if (towns.has(raw) && (
     locationCue.test(prev) ||
     (!i && /^(ligt|heeft|is|telt|blijft)$/.test(next)) ||
@@ -146,9 +169,18 @@ function wordSense(text, words, i, lower, joined) {
   if (/^huurwoning(en)?$/.test(word)) return sense("huurwoning", "rental property, rented home", "Noun");
   // The dictionary merges the verb with the plural of a noun meaning "stye".
   // Keep the separate verb opstijgen and the noun steeg (alley) intact.
+  // A past tense can follow a compound subject (huizenprijzen) or a
+  // subject with a modifier (de prijzen van de huizen).
+  function rose() {
+    if (risingSubject.test(prev) || /^(ik|wij|we|zij|ze|hij|jij)$/.test(prev)) return true;
+    for (let j = i - 1; j >= 2 && i - j <= 4 && joined[j + 1]; j--) {
+      if (lower[j] === "van" && joined[j]) return risingSubject.test(lower[j - 1]);
+    }
+    return false;
+  }
   if (/^(stijgen|stijgt|stijgende?|gestegen)$/.test(word) ||
       (word === "stijg" && (prev === "ik" || /^(ik|je|jij)$/.test(next))) ||
-      (/^(steeg|stegen)$/.test(word) && /^(prij(s|zen)|kosten|bouwkosten|huur|huren|rente|temperatuur|aantal|vraag|loon|lonen)$/.test(prev))) {
+      (/^(steeg|stegen)$/.test(word) && rose())) {
     return sense("stijgen", "to rise, to increase, to climb", "Verb");
   }
   if (firstPerson.has(word) && (prev === "ik" || /^(ik|jij|je)$/.test(next))) {
@@ -245,7 +277,9 @@ export function contextualLookups(text, words) {
       const particle = lower[i] === "van" && /^(der|den|de)$/.test(words[i + 1].raw);
       const last = i + (particle ? 2 : 1);
       const tail = words[last]?.raw;
-      if (joined[last] && (lower[i] === "van" ? surnames.test(tail) : /^(Boer|Jonge|Vries|Groot)$/.test(tail))) {
+      const family = lower[i] === "van" ? surnames.test(tail) || (particle && familyNameSet.has(tail)) :
+        /^(Boer|Jonge|Vries|Groot)$/.test(tail);
+      if (joined[last] && family) {
         const lemma = words.slice(i, last + 1).map(w => w.raw).join(" ");
         match = {lemma, tag: "Surname", meaning: "Dutch family name"};
         end = last;

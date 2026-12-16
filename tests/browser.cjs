@@ -52,11 +52,12 @@ async function main() {
       await page.waitForSelector("#resultsSection:visible");
       assert.match(await page.textContent("#levelBadge"), expected);
     }
-    async function checkMeaning(token, index, lemma, definition) {
+    async function checkMeaning(token, index, lemma, definition, tag) {
       await page.getByRole("button", {name:token, exact:true}).nth(index).click();
       await page.waitForSelector("#wordPopup:visible");
       assert.equal(await page.textContent("#popupWord"), lemma);
       assert.match(await page.textContent("#popupDef"), definition);
+      if (tag) assert.match(await page.textContent("#popupMeta"), tag);
       await page.keyboard.press("Escape");
     }
     await sample("a2", /^A2$/);
@@ -91,6 +92,23 @@ async function main() {
       assert.doesNotMatch(output, /pine tree|tenement|eyelid|to run/);
     }
     await sample("c1", /^C1$/);
+    await page.fill("#textInput", "Mijn ouders houden van dieren. Ik woon in Dieren. Mevrouw Witte zag witte vogels.");
+    await page.click("#gradeBtn");
+    await page.waitForSelector("#resultsSection:visible");
+    await checkMeaning("ouders", 0, "ouders", /^parents$/, /form of ouder/);
+    await checkMeaning("dieren", 0, "dieren", /^animals$/, /form of dier/);
+    await checkMeaning("Dieren", 0, "Dieren", /place name/, /Place name/);
+    await checkMeaning("Witte", 0, "Witte", /Family name/, /Surname/);
+    await checkMeaning("witte", 0, "witte", /^white$/, /form of wit/);
+    await checkMeaning("vogels", 0, "vogels", /^birds$/);
+    for (const selector of ["#exportCsvBtn", "#exportAnkiBtn"]) {
+      const [download] = await Promise.all([page.waitForEvent("download"),page.click(selector)]);
+      const output = await fs.readFile(await download.path(), "utf8");
+      assert.match(output, /ouders.*parents.*Mijn ouders houden van dieren/);
+      assert.match(output, /dieren.*animals.*Mijn ouders houden van dieren/);
+      assert.match(output, /vogels.*birds.*Mevrouw Witte zag witte vogels/);
+      assert.doesNotMatch(output, /synonym of|hamlet|village|surname|Family name/);
+    }
     await page.fill("#textInput", "Ik woon in Leiden. De Tweede Kamer stemt. Ik zit op de bank. De bank geeft rente.");
     await page.click("#gradeBtn");
     await page.waitForSelector("#resultsSection:visible");

@@ -129,3 +129,28 @@ def test_training_metadata():
     assert np.all(np.diff(meta["thresholds"]) > 0)
     assert meta["training"]["reference_rows"] > 0
     assert meta["training"]["mode"] in ("default", "tuned")
+
+
+def test_learner_gloss_selection():
+    """Exercise form and synonym resolution independently of the raw dump."""
+    from learner_glosses import learner_definitions
+
+    def sense(pos, definition):
+        return pos, 0, 0, 0, definition
+
+    raw = {
+        "testvorm": [sense("name", "a surname")],
+        "doel": [sense("noun", "goal"), sense("verb", "to aim")],
+        "alias": [sense("verb", "synonym of doel")],
+        "dorpje": [sense("name", "a village in Limburg")],
+        "twee": [sense("noun", "synonym of een")],
+        "een": [sense("noun", "synonym of twee")],
+        "dubbel": [sense("verb", "to double"), sense("name", "a surname")],
+    }
+    forms = {"testvorm": [("verb", "alias")], "dorpje": [("adj", "doel")]}
+    original = {word: entries[0][-1] for word, entries in raw.items()}
+    original["dubbel"] = "a double; to double; a surname"
+    changes = learner_definitions(raw, forms, original, "; ".join)
+    assert changes["testvorm"] == changes["alias"] == "to aim"
+    assert changes["dubbel"] == "a double; to double"
+    assert not {"dorpje", "een", "twee"}.intersection(changes)

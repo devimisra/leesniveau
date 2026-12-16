@@ -1,4 +1,5 @@
-import {contextualLookups} from "./context.js?v=1.8.1";
+import {formLemmas} from "./context-data.js?v=1.9.0";
+import {contextualLookups} from "./context.js?v=1.9.0";
 import {
   preparePassage,
   classifyResolvedEntry,
@@ -8,8 +9,9 @@ import {
   getBorderlineNote,
   scoreToBarPercent,
   escapeHtml
-} from "./features.js?v=1.8.1";
+} from "./features.js?v=1.9.0";
 
+const formBases = new Map(formLemmas);
 let dictionary = null;
 let modelMeta = null;
 
@@ -225,10 +227,11 @@ function getWordLookupInfo(rawWord, sepLemma = null) {
 
   const resolved = resolveWithUiFallback(dictionary, rawWord);
   if (resolved && resolved.d) {
+    const base = formBases.get(rawWord.toLowerCase());
     return {
       key: resolved.lemma.toLowerCase(),
       lemma: resolved.lemma,
-      tag: formatEntryTag(resolved, nt2Labels),
+      tag: formatEntryTag(resolved, nt2Labels, base ? "form of " + base : null),
       meaning: resolved.d,
       ...badgeForEntry(resolved, nt2Labels)
     };

@@ -6,8 +6,12 @@ from wordfreq import zipf_frequency
 
 try:
     from enrich_dict_cefr import enrich_dictionary
+    from learner_glosses import learner_definitions
+    from build_context import build_context
 except ImportError:
     from scripts.enrich_dict_cefr import enrich_dictionary
+    from scripts.learner_glosses import learner_definitions
+    from scripts.build_context import build_context
 
 BASE_DIR = Path(__file__).resolve().parent.parent
 WIKT_PATH = BASE_DIR / "data" / "kaikki.org-dictionary-Dutch.jsonl"
@@ -179,11 +183,13 @@ def main() -> None:
     # Store (pos_str, is_demoted, sub_clause_idx, sense_idx, gloss_text)
     raw_defs: dict[str, list[tuple[str, int, int, int, str]]] = {}
     lemma_links: dict[str, list[str]] = {}
+    ordinary_forms: dict[str, list[tuple[str, str]]] = {}
 
     with open(WIKT_PATH, "r", encoding="utf-8") as f:
         for line in f:
             data = json.loads(line)
-            word = data.get("word", "").strip().lower()
+            spelling = data.get("word", "").strip()
+            word = spelling.lower()
 
             if not word or " " in word or word.startswith("-") or word.endswith("-"):
                 continue
@@ -202,6 +208,10 @@ def main() -> None:
                 if form_of:
                     target = form_of[0].get("word", "").strip().lower()
                     if target and target != word and " " not in target:
+                        if spelling == word and pos_str != "name":
+                            readings = ordinary_forms.setdefault(word, [])
+                            if (pos_str, target) not in readings:
+                                readings.append((pos_str, target))
                         targets = lemma_links.setdefault(word, [])
                         if target not in targets:
                             targets.append(target)
@@ -252,6 +262,7 @@ def main() -> None:
             )
 
         ordered = sorted(g_list, key=sense_sort_key)
+        raw_defs[word] = ordered
         primary_pos_by_word[word] = ordered[0][0]
         formatted = format_gloss_list([g for _, _, _, _, g in ordered])
         if formatted:
@@ -328,6 +339,14 @@ def main() -> None:
     upgraded, ptr_updated = enrich_dictionary(mini_dict, direct_levels)
     print(f"   Upgraded {upgraded} canonical lemmas and {ptr_updated} inflection pointers.")
 
+    # Only replace English text. Changing a direct entry to an alias here
+    # would silently change frequency, diversity and compound scoring.
+    replacements = learner_definitions(raw_defs, ordinary_forms, base_defs, format_gloss_list)
+    for word, gloss in replacements.items():
+        if word in mini_dict and word not in COMMON_SENSES and mini_dict[word][0] != "=":
+            mini_dict[word][0] = gloss
+    print(f"   Selected {len(replacements)} learner readings for ambiguous entries.")
+
     def is_valid_tuple(val):
         if not isinstance(val, list) or len(val) != 3:
             return False
@@ -369,6 +388,7 @@ def main() -> None:
     with open(OUTPUT_FILE, "w", encoding="utf-8") as f:
         json.dump(mini_dict, f, ensure_ascii=False, separators=(",", ":"))
 
+    build_context(mini_dict)
     print(f"Done! Saved directly to {OUTPUT_FILE}")
 
 

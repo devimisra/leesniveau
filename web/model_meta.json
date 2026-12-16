@@ -4,7 +4,7 @@
   "training": {
     "power": 0.75,
     "mode": "tuned",
-    "fingerprint": "037b7d0e649606a646a261354675e85203e71aea19e1708d6f0993c3e0711bc4",
+    "fingerprint": "c91e388dd066b850785c9854d5638da333b8eb2ed58f0912db8d6b957926ea14",
     "reference_rows": 929,
     "training_only_rows": 170
   },
