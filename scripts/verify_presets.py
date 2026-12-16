@@ -99,7 +99,7 @@ def main() -> None:
         if pred not in p["expected"]:
             status = "MISMATCH"
             has_mismatch = True
-        elif margin < 0.15:
+        elif margin <= 0.15:
             status = "BORDERLINE"
         else:
             status = "OK"

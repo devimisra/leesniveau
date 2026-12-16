@@ -12,15 +12,14 @@
   <link rel="icon" type="image/svg+xml" href="./icon.svg" />
   <link rel="icon" type="image/png" sizes="192x192" href="./icon-192.png" />
   <link rel="apple-touch-icon" sizes="192x192" href="./icon-192.png" />
-  <link rel="stylesheet" href="./style.css?v=1.6.21" />
-  <script src="https://cdn.jsdelivr.net/npm/onnxruntime-web@1.19.2/dist/ort.min.js"></script>
+  <link rel="stylesheet" href="./style.css?v=1.7.0" />
 </head>
 <body>
   <main class="container">
     <header class="app-header">
       <h1>LeesNiveau</h1>
-      <p class="subtitle">Check the reading level (A1–C2) of any Dutch text — private, instant, and works offline</p>
-      <p id="status" class="status">Loading Dutch dictionary...</p>
+      <p class="subtitle">Check the reading level (A1–C2) of any Dutch text — private, instant, and works offline after setup</p>
+      <p id="status" role="status" class="status">Loading Dutch dictionary...</p>
     </header>
 
     <section class="panel input-panel">
@@ -32,7 +31,7 @@
       </div>
 
       <textarea
-        id="textInput"
+        id="textInput" aria-label="Dutch text" lang="nl"
         rows="7"
         placeholder="Paste Dutch text here (Cmd/Ctrl + Enter to grade) or upload a file below..."
       ></textarea>
@@ -142,8 +141,8 @@
           </ul>
         </details>
 
-        <p class="reader-hint">Click any word for its English meaning or to add it to your Study Vocabulary.</p>
-        <div id="annotatedText" class="annotated-text"></div>
+        <p class="reader-hint">Click a word for its meaning or to add it to your study list. Use ← and → to move between words, Enter to open and Escape to close.</p>
+        <div id="annotatedText" lang="nl" class="annotated-text"></div>
       </div>
 
       <!-- 3rd Panel: Study Vocabulary -->
@@ -172,26 +171,26 @@
           </div>
         </div>
 
-        <p class="reader-hint">Unique words matching your filter. Anki and CSV exports include definitions and original sentences.</p>
+        <p class="reader-hint">Words matching your filter plus any words you manually pinned. Anki and CSV exports include definitions and original sentences.</p>
         <ul id="vocabList" class="vocab-list"></ul>
       </div>
     </section>
 
     <footer class="app-footer">
-      Runs completely in your browser — your text is never sent to a server. Dictionary data: NT2Lex (CC BY-NC-SA 4.0), Wiktionary via kaikki.org (CC BY-SA 4.0), and wordfreq (CC BY-SA 4.0).<span id="versionFooter" class="footer-version"></span>
+      Runs completely in your browser — your text is never sent to a server. Dictionary data: NT2Lex (CC BY-NC-SA 4.0), Wiktionary via kaikki.org (CC BY-SA 4.0), and wordfreq (CC BY-SA 4.0).<span id="versionFooter" class="footer-version"></span><span id="offlineStatus" role="status"></span>
     </footer>
   </main>
 
-  <div id="wordPopup" class="word-popup" hidden>
+  <div id="wordPopup" role="dialog" aria-labelledby="popupWord" class="word-popup" hidden>
     <div class="popup-top">
       <strong id="popupWord"></strong>
       <button id="popupClose" type="button" class="popup-close" aria-label="Close popup">&times;</button>
     </div>
     <div id="popupMeta" class="popup-meta"></div>
     <div id="popupDef" class="popup-def"></div>
-    <button id="popupStudyBtn" type="button" class="popup-study-btn">+ Add to Study List</button>
+    <button id="popupStudyBtn" type="button" class="popup-study-btn">+ Pin to Study List</button>
   </div>
 
-  <script type="module" src="./app.js?v=1.6.21"></script>
+  <script type="module" src="./app.js?v=1.7.0"></script>
 </body>
 </html>

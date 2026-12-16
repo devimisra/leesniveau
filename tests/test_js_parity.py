@@ -15,24 +15,13 @@ if str(SCRIPTS_DIR) not in sys.path:
 
 from nlp_features import extract_features, load_dictionary  # noqa: E402
 
+from verify_presets import find_presets  # noqa: E402
+
 TEST_TEXTS = {
-    "a2_sample": (
-        "Het NOS Journaal in Makkelijke Taal heeft minder onderwerpen dan de andere journaals. "
-        "De presentator geeft meer uitleg en er worden geen moeilijke woorden gebruikt. "
-        "Ook het tempo en het gebruik van beeld is rustiger. "
-        "Kijkers van het eerdere weekjournaal (NOS Nieuws van de Week) vinden dat prettig, zo blijkt uit hun reacties."
-    ),
-    "b2_sample": (
-        "Nederlandse gemeenten maken zich steeds meer zorgen over het tekort aan betaalbare huurwoningen. "
-        "Hoewel het kabinet vorig jaar nieuwe maatregelen aankondigde om de woningbouw te versnellen, "
-        "lopen veel projecten vertraging op door gestegen bouwkosten en stikstofregels. "
-        "Woningcorporaties pleiten daarom voor snellere vergunningsprocedures en meer financiële steun vanuit Den Haag."
-    ),
-    "c1_sample": (
-        "De toenemende verwevenheid van geopolitieke belangen en mondiale toeleveringsketens dwingt Europese beleidsmakers "
-        "tot een fundamentele heroverweging van hun industriestrategie. Waar decennialang werd uitgegaan van ongehinderde "
-        "marktintegratie als waarborg voor welvaart, verschuift de nadruk thans naar strategische autonomie en weerbaarheid."
-    ),
+    **{p["key"]: p["text"] for p in find_presets()},
+    "accented": "Dit is enórm belangrijk. Ik heb een cafe\u0301 en een auto’s-sleutel.",
+    "compounds": "Deze kant-en-klare maaltijd is lekker. De minister stelde het besluit uit.",
+    "pointer_precedence": "Ik koop een kilo chocola.",
     "abbreviations_and_plurals": (
         "Prof. dr. Van Dijk besprak o.a. de nieuwe auto's, foto's en e-mails van het ministerie, "
         "d.w.z. alle documenten m.b.t. duurzame energie-efficiëntie in Nederland."

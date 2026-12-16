@@ -1,4 +1,8 @@
 import json
+from hashlib import sha256
+
+import fsspec
+import pyarrow.parquet as pq
 import re
 import time
 import urllib.error
@@ -59,7 +63,7 @@ def fetch_json(url: str, retries: int = 4) -> dict:
     return {}
 
 
-def load_dataset_shard(dataset: str, max_rows: int = 8000) -> pd.DataFrame:
+def iter_documents(dataset: str, level: str, max_rows: int):
     encoded = urllib.parse.quote(dataset, safe="")
     meta = fetch_json(
         f"https://datasets-server.huggingface.co/parquet?dataset={encoded}"
@@ -70,7 +74,21 @@ def load_dataset_shard(dataset: str, max_rows: int = 8000) -> pd.DataFrame:
 
     train_files = [f for f in files if f.get("split") == "train"] or files
     chosen = min(train_files, key=lambda f: f.get("size") or 10**12)
-    return pd.read_parquet(chosen["url"]).head(max_rows)
+    # Use range reads for remote Parquet. Stop as soon as the quota is met.
+    with fsspec.open(chosen["url"], "rb") as stream:
+        shard = pq.ParquetFile(stream)
+        first = next(shard.iter_batches(batch_size=min(200, max_rows)), None)
+        if first is None:
+            return
+        column = pick_text_column(first.to_pandas(), level)
+        count = 0
+        for batch in shard.iter_batches(batch_size=min(256, max_rows), columns=[column]):
+            for doc in batch.column(0).to_pylist():
+                if count >= max_rows:
+                    return
+                count += 1
+                if isinstance(doc, str) and doc.strip():
+                    yield doc
 
 
 def pick_text_column(df: pd.DataFrame, level: str) -> str:
@@ -161,6 +179,11 @@ def extract_passages_from_doc(
                     buf = []
                     buf_len = 0
 
+            if buf:
+                cand = " ".join(buf)
+                if min_chars <= len(cand) <= max_chars and not XML_NOISE_RE.search(cand):
+                    passages.append(cand)
+
     return passages
 
 
@@ -224,12 +247,9 @@ def collect_level(
     target_n: int,
     max_scan_rows: int = 8000,
 ) -> list[dict]:
-    df = load_dataset_shard(dataset, max_rows=max_scan_rows)
-    text_col = pick_text_column(df, level)
-    print(f"   Using column '{text_col}' ({len(df)} rows loaded)...")
     collected = []
-
-    for doc in df[text_col].dropna().astype(str):
+    for doc in iter_documents(dataset, level, max_scan_rows):
+        document_id = sha256(doc.encode()).hexdigest()
         for para in extract_passages_from_doc(doc, merge_short_lines=(level != "A1")):
             stats = measure_passage(para, dictionary)
             if not stats:
@@ -281,7 +301,8 @@ def collect_level(
                 {
                     "text": txt,
                     "cefr_level": level,
-                    "category": "reference",
+                    "category": "rule",
+                    "document_id": document_id,
                     "source": dataset,
                 }
             )
@@ -309,7 +330,7 @@ def main() -> None:
             norm = txt.lower()
             if lvl in TARGET_COUNTS and txt and norm not in seen_texts:
                 if sum(1 for r in preserved if r["cefr_level"] == lvl) < TARGET_COUNTS[lvl]:
-                    preserved.append(row)
+                    preserved.append({**row, "category": "rule"})
                     seen_texts.add(norm)
                     if len(norm) >= 40:
                         seen_prefixes.add(norm[:65])
@@ -333,7 +354,7 @@ def main() -> None:
             print(f"2. Skipping {level}: already have {have_n} / {TARGET_COUNTS[level]} passages.")
             continue
 
-        print(f"2. Fetching {needed_n} verified {level} texts from {dataset}...")
+        print(f"2. Fetching {needed_n} rule-labeled {level} texts from {dataset}...")
         rows = collect_level(
             level=level,
             dataset=dataset,
@@ -348,8 +369,11 @@ def main() -> None:
             print(f"   Sample {level}: {rows[0]['text'][:115]}...")
         all_new.extend(rows)
 
-        with open(EXTRA_OUT_PATH, "w", encoding="utf-8") as f:
-            json.dump(all_new, f, ensure_ascii=False, indent=2)
+    if any(sum(row["cefr_level"] == k for row in all_new) != n for k, n in TARGET_COUNTS.items()):
+        raise RuntimeError("Not enough passages. The existing corpus was left unchanged.")
+    temporary = EXTRA_OUT_PATH.with_suffix(".json.tmp")
+    temporary.write_text(json.dumps(all_new, ensure_ascii=False, indent=2), encoding="utf-8")
+    temporary.replace(EXTRA_OUT_PATH)
 
     print(f"\nSaved {len(all_new)} total tail-class texts -> {EXTRA_OUT_PATH}")
 

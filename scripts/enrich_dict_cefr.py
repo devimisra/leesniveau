@@ -1,9 +1,3 @@
-import json
-from pathlib import Path
-
-DICT_PATH = Path(__file__).resolve().parent.parent / "web" / "dictionary.json"
-NT2_LEVELS = ["A1", "A2", "B1", "B2", "C1"]
-
 DERIV_SUFFIXES = (
     ("heden", ("heid",), 0),             # plural -heden -> -heid (same CEFR level)
     ("heid", ("", "e"), 1),              # weerbaar (B2) -> weerbaarheid (C1)
@@ -90,21 +84,15 @@ def infer_cefr(word: str, nt2_map: dict[str, int]) -> tuple[int | None, str]:
     return None, ""
 
 
-def enrich_dictionary(dictionary: dict) -> tuple[int, int]:
-    nt2_map = {
-        word: entry[2]
-        for word, entry in dictionary.items()
-        if isinstance(entry, list) and entry[0] != "=" and entry[2] is not None
-    }
-
+def enrich_dictionary(dictionary: dict, direct_levels: dict[str, int]) -> tuple[int, int]:
+    """Use a fixed source map so inferred labels never seed another pass."""
     upgraded = 0
-    for word in sorted(dictionary.keys()):
-        entry = dictionary[word]
+    for word, entry in dictionary.items():
         if not isinstance(entry, list) or entry[0] == "=" or entry[2] is not None:
             continue
         if not entry[0]:
             continue
-        inferred_c, _ = infer_cefr(word, nt2_map)
+        inferred_c, _ = infer_cefr(word, direct_levels)
         if inferred_c is not None:
             entry[2] = inferred_c
             upgraded += 1
@@ -113,29 +101,17 @@ def enrich_dictionary(dictionary: dict) -> tuple[int, int]:
     for word, entry in dictionary.items():
         if isinstance(entry, list) and entry[0] == "=":
             base = dictionary.get(entry[1])
-            if isinstance(base, list) and base[0] != "=" and base[2] is not None and entry[2] is None:
-                entry[2] = base[2]
-                ptr_updated += 1
+            if base and base[0] != "=" and base[2] is not None:
+                # The earliest attested level wins, including for surface forms.
+                if entry[2] is None or base[2] < entry[2]:
+                    entry[2] = base[2]
+                    ptr_updated += 1
 
     return upgraded, ptr_updated
 
 
-def main():
-    print(f"Loading {DICT_PATH}...")
-    with open(DICT_PATH, "r", encoding="utf-8") as f:
-        dictionary = json.load(f)
-
-    upgraded, ptr_updated = enrich_dictionary(dictionary)
-
-    with open(DICT_PATH, "w", encoding="utf-8") as f:
-        json.dump(dictionary, f, ensure_ascii=False, separators=(",", ":"))
-
-    print(f"Upgraded {upgraded} canonical lemmas and {ptr_updated} inflection pointers.")
-    for probe in ("weerbaarheid", "beleidsmaker", "geopolitiek", "decennialang", "fundamenteel"):
-        ent = dictionary.get(probe)
-        lbl = NT2_LEVELS[ent[2]] if ent and ent[2] is not None else "None"
-        print(f"  {probe:15s} -> {lbl:4s} | {ent}")
-
-
 if __name__ == "__main__":
+    # Compiled tuples do not distinguish direct and inferred levels.
+    from build_dict import main
+
     main()

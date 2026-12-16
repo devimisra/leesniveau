@@ -1,116 +1,40 @@
-const CACHE_NAME = "leesniveau-v1.6.21";
-const CORE_ASSETS = [
-  "./",
-  "./index.html",
-  "./style.css",
-  "./app.js",
-  "./worker.js",
-  "./features.js",
-  "./manifest.json",
-  "./icon.svg",
-  "./icon-192.png",
-  "./icon-512.png",
-  "./model_meta.json",
-  "./leesniveau_model.onnx",
-  "./dictionary.json"
+const CACHE_NAME = "leesniveau-v1.7.0";
+const version = CACHE_NAME.split("-v")[1];
+const ASSETS = [
+  "./index.html", "./manifest.json", "./icon.svg", "./icon-192.png", "./icon-512.png",
+  ...["style.css", "app.js", "features.js", "uploads.js", "worker.js",
+      "model_meta.json", "leesniveau_model.onnx", "dictionary.json"]
+    .map(file => `./${file}?v=${version}`),
+  "./vendor/ort.wasm.min.mjs", "./vendor/ort-wasm-simd-threaded.mjs",
+  "./vendor/ort-wasm-simd-threaded.wasm"
 ];
 
-const CDN_HOSTS = new Set([
-  "cdn.jsdelivr.net",
-  "unpkg.com",
-  "cdnjs.cloudflare.com"
-]);
-
-function isCacheableOrtAsset(url) {
-  if (!CDN_HOSTS.has(url.hostname)) return false;
-  const path = url.pathname.toLowerCase();
-  return (
-    (path.includes("onnxruntime") || path.includes("ort")) &&
-    (path.endsWith(".js") || path.endsWith(".mjs") || path.endsWith(".wasm"))
-  );
-}
-
-function isNetworkFirstAppShell(request, url) {
-  if (request.mode === "navigate") return true;
-  const path = url.pathname.toLowerCase();
-  return (
-    path.endsWith("/") ||
-    path.endsWith(".html") ||
-    path.endsWith(".css") ||
-    path.endsWith(".js") ||
-    path.endsWith(".mjs") ||
-    path.endsWith("/manifest.json") ||
-    path.endsWith("/model_meta.json")
-  );
-}
-
-async function networkFirst(request) {
-  const cache = await caches.open(CACHE_NAME);
-  try {
-    const response = await fetch(request, { cache: "no-cache" });
-    if (response && response.status === 200) {
-      cache.put(request, response.clone());
-    }
-    return response;
-  } catch {
-    const exactMatch = await cache.match(request);
-    if (exactMatch) return exactMatch;
-    const fallbackMatch = await cache.match(request, { ignoreSearch: true });
-    if (fallbackMatch) return fallbackMatch;
-    throw new Error("Offline and asset not cached");
-  }
-}
-
-async function cacheFirst(request) {
-  const cache = await caches.open(CACHE_NAME);
-  const exactMatch = await cache.match(request);
-  if (exactMatch) return exactMatch;
-
-  try {
-    const response = await fetch(request);
-    if (response && (response.status === 200 || response.type === "opaque")) {
-      cache.put(request, response.clone());
-    }
-    return response;
-  } catch (err) {
-    const fallbackMatch = await cache.match(request, { ignoreSearch: true });
-    if (fallbackMatch) return fallbackMatch;
-    throw err;
-  }
-}
-
-self.addEventListener("install", (event) => {
-  event.waitUntil(
-    caches.open(CACHE_NAME).then((cache) => cache.addAll(CORE_ASSETS))
-  );
-  self.skipWaiting();
+// Install a complete release before switching. Existing tabs finish on their
+// current version, including during an upgrade with no network connection.
+self.addEventListener("install", event => {
+  event.waitUntil(caches.open(CACHE_NAME).then(cache =>
+    cache.addAll(ASSETS.map(path => new Request(new URL(path, self.location), {cache: "reload"})))
+  ));
 });
 
-self.addEventListener("activate", (event) => {
-  event.waitUntil(
-    caches.keys().then((keys) =>
-      Promise.all(
-        keys
-          .filter((key) => key.startsWith("leesniveau-") && key !== CACHE_NAME)
-          .map((key) => caches.delete(key))
-      )
-    )
-  );
-  self.clients.claim();
+self.addEventListener("activate", event => {
+  event.waitUntil((async () => {
+    const keys = await caches.keys();
+    await Promise.all(keys.filter(key => key.startsWith("leesniveau-v") && key !== CACHE_NAME)
+      .map(key => caches.delete(key)));
+    await self.clients.claim();
+  })());
 });
 
-self.addEventListener("fetch", (event) => {
-  if (event.request.method !== "GET") return;
-
-  const url = new URL(event.request.url);
-  const sameOrigin = url.origin === self.location.origin;
-  const ortCdn = isCacheableOrtAsset(url);
-
-  if (!sameOrigin && !ortCdn) return;
-
-  if (sameOrigin && isNetworkFirstAppShell(event.request, url)) {
-    event.respondWith(networkFirst(event.request));
-  } else {
-    event.respondWith(cacheFirst(event.request));
-  }
+self.addEventListener("fetch", event => {
+  const request = event.request;
+  if (request.method !== "GET" || !request.url.startsWith(self.registration.scope)) return;
+  const url = new URL(request.url);
+  const home = new URL(self.registration.scope);
+  const key = request.mode === "navigate" &&
+    (url.pathname === home.pathname || url.pathname === home.pathname + "index.html")
+    ? new URL("index.html", home).href : request;
+  event.respondWith(caches.open(CACHE_NAME).then(async cache =>
+    (await cache.match(key)) || fetch(request)
+  ));
 });

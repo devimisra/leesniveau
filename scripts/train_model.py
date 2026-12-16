@@ -1,10 +1,10 @@
 import json
-import warnings
+import onnxruntime as ort
 import numpy as np
 import onnxmltools
 from onnxmltools.convert.common.data_types import FloatTensorType
 from sklearn.metrics import cohen_kappa_score, mean_absolute_error, recall_score
-from sklearn.model_selection import StratifiedKFold
+
 
 from modeling_utils import (
     apply_thresholds,
@@ -12,10 +12,15 @@ from modeling_utils import (
     compute_sample_weights,
     fit_thresholds,
     load_corpus,
+    validation_folds,
+    document_groups,
+    DIAGNOSTICS,
+    fingerprint,
+    browser_sections,
+    validation_predictions,
 )
 from nlp_features import (
     CEFR_ORDER,
-    EXTRA_DATA_PATH,
     FEATURES,
     META_PATH,
     MODEL_VERSION,
@@ -26,88 +31,72 @@ from nlp_features import (
     load_dictionary,
 )
 
-warnings.filterwarnings("ignore")
+def select_config(X, y, sections, groups, reference, extra):
+    """Calibrate and select on inner out-of-fold predictions for ELG only."""
+    folds = list(validation_folds(y, groups, reference, extra, splits=4))
+    best = None
+    for power in (0.0, 0.5, 0.75, 1.0):
+        scores = np.full(len(y), np.nan)
+        for train, valid in folds:
+            model = build_model()
+            model.fit(X[train], y[train], sample_weight=compute_sample_weights(y[train], power))
+            scores[valid] = validation_predictions(model, X, valid, sections)
+        truth, raw = y[reference], scores[reference]
+        assert np.isfinite(raw).all()
+        for mode, cuts in (("default", [0.5, 1.5, 2.5, 3.5, 4.5]),
+                           ("tuned", fit_thresholds(truth, raw))):
+            pred = apply_thresholds(raw, cuts)
+            utility = (0.75 * cohen_kappa_score(truth, pred, weights="quadratic")
+                       + 0.25 * recall_score(truth, pred, average="macro"))
+            if best is None or utility > best[0]:
+                best = (utility, power, mode, cuts)
+    return best[1:]
 
 
 def main() -> None:
-    print("1. Loading unified dictionary.json and dataset...")
     dictionary = load_dictionary()
     df, stats = load_corpus()
-    if stats["extra_rows"]:
-        print(f"   Merging {stats['extra_rows']} rows from {EXTRA_DATA_PATH}...")
+    y = df.target.to_numpy()
+    groups = document_groups(df)
+    ref = np.flatnonzero(df.origin == "reference")
+    extra = np.flatnonzero(df.origin == "rule")
+    print(stats, "ELG validation rows", len(ref), "training-only", len(extra))
+    X = np.array([extract_features(t, dictionary) for t in df.text], np.float32)
+    lengths, sections = browser_sections(df.text, X)
+    print(f"Python and JS match on {len(X)} texts. Section scoring for {len(sections)} texts.")
+    raw = np.full(len(y), np.nan)
+    pred = np.full(len(y), -1)
+    contributions = np.zeros_like(X)
+    train_curves, val_curves, settings = [], [], []
+    for fold, (train, valid) in enumerate(validation_folds(y, groups, ref, extra), 1):
+        # Exclude even related supplemental rows from the inner model search.
+        power, mode, cuts = select_config(X, y, sections, groups, np.intersect1d(train, ref),
+                                          np.intersect1d(train, extra))
+        settings.append(dict(fold=fold, power=power, mode=mode, thresholds=cuts))
+        print(settings[-1])
+        model = build_model(eval_metric="rmse")
+        weights = compute_sample_weights(y[train], power)
+        model.fit(X[train], y[train], sample_weight=weights, verbose=False,
+                  eval_set=[(X[train], y[train]), (X[valid], y[valid])],
+                  sample_weight_eval_set=[weights, compute_sample_weights(y[valid], power)])
+        history = model.evals_result()
+        train_curves.append(history["validation_0"]["rmse"])
+        val_curves.append(history["validation_1"]["rmse"])
+        raw[valid] = validation_predictions(model, X, valid, sections)
+        pred[valid] = apply_thresholds(raw[valid], cuts)
+        contributions[valid] = validation_predictions(model, X, valid, sections, contributions=True)
 
-    y = df["target"].values
-    counts_str = ", ".join(f"{lvl}:{int((y == i).sum())}" for i, lvl in enumerate(CEFR_ORDER))
-    print(
-        f"   Deduplicated corpus: {stats['before_n']} -> {stats['unique_n']} unique texts "
-        f"(dropped {stats['dropped_conflicts']} conflicting duplicates)"
-    )
-    print(f"   Class counts: {counts_str}")
-
-    print(f"2. Extracting 11 JS-parity features (v{MODEL_VERSION}) for {len(df)} texts...")
-    X = np.array([extract_features(t, dictionary) for t in df["text"]], dtype=np.float32)
-
-    print("3. Benchmarking sample-weight powers & thresholds (5-fold CV)...")
-    skf = StratifiedKFold(n_splits=5, shuffle=True, random_state=42)
-    naive_thresholds = [0.5, 1.5, 2.5, 3.5, 4.5]
-
-    best_run = None
-    for power in [0.0, 0.50, 0.75, 1.00]:
-        oof_raw = np.zeros(len(y), dtype=float)
-        oof_tuned = np.zeros(len(y), dtype=int)
-
-        for tr_idx, va_idx in skf.split(X, y):
-            sw_tr = compute_sample_weights(y[tr_idx], power=power)
-            m = build_model()
-            m.fit(X[tr_idx], y[tr_idx], sample_weight=sw_tr)
-
-            tr_scores = m.predict(X[tr_idx])
-            va_scores = m.predict(X[va_idx])
-            oof_raw[va_idx] = va_scores
-
-            fold_t = fit_thresholds(y[tr_idx], tr_scores)
-            oof_tuned[va_idx] = apply_thresholds(va_scores, fold_t)
-
-        oof_naive = apply_thresholds(oof_raw, naive_thresholds)
-        for mode_name, preds in [("Naive", oof_naive), ("Tuned", oof_tuned)]:
-            diffs = np.abs(y - preds)
-            exact = float(np.mean(diffs == 0))
-            adj1 = float(np.mean(diffs <= 1))
-            off2 = float(np.mean(diffs >= 2))
-            mae = float(mean_absolute_error(y, preds))
-            qwk = float(cohen_kappa_score(y, preds, weights="quadratic"))
-            per_rec = recall_score(y, preds, average=None, zero_division=0)
-            macro_rec = float(np.mean(per_rec))
-            tail_str = "/".join(f"{per_rec[i]:.0%}" for i in (0, 4, 5))
-
-            print(
-                f"   p={power:.2f} [{mode_name:5s}] | Exact:{exact:5.1%} | Adj±1:{adj1:5.1%} | "
-                f"Off≥2:{off2:4.1%} | MAE:{mae:.3f} | QWK:{qwk:.3f} | "
-                f"MacroRec:{macro_rec:5.1%} | A1/C1/C2:{tail_str}"
-            )
-
-            combo_score = 0.75 * qwk + 0.25 * macro_rec
-            if best_run is None or combo_score > best_run["combo_score"]:
-                best_run = {
-                    "power": power,
-                    "mode": mode_name,
-                    "oof_raw": oof_raw,
-                    "qwk": qwk,
-                    "macro_rec": macro_rec,
-                    "combo_score": combo_score,
-                }
-
-    best_power = best_run["power"]
-    if best_run["mode"] == "Tuned":
-        final_thresholds = fit_thresholds(y, best_run["oof_raw"])
-    else:
-        final_thresholds = naive_thresholds
-
-    print(
-        f"   -> Selected power={best_power:.2f} ({best_run['mode']}) | "
-        f"QWK={best_run['qwk']:.3f}, MacroRec={best_run['macro_rec']:.1%}, "
-        f"thresholds={final_thresholds}"
-    )
+    assert np.isfinite(raw[ref]).all() and (pred[extra] == -1).all()
+    best_power, mode, final_thresholds = select_config(X, y, sections, groups, ref, extra)
+    print("Nested ELG QWK", cohen_kappa_score(y[ref], pred[ref], weights="quadratic"),
+          "MAE", mean_absolute_error(y[ref], pred[ref]))
+    print("Final configuration", best_power, mode, final_thresholds)
+    digest = fingerprint(df)
+    DIAGNOSTICS.parent.mkdir(exist_ok=True)
+    np.savez_compressed(DIAGNOSTICS, fingerprint=digest, features=X[ref],
+                        lengths=np.asarray(lengths)[ref], raw=raw[ref], pred=pred[ref],
+                        shap=contributions[ref], train=train_curves, valid=val_curves,
+                        settings=json.dumps(settings))
 
     print("4. Training final 11-feature (200-tree) model & exporting ONNX...")
     sw_full = compute_sample_weights(y, power=best_power)
@@ -116,12 +105,19 @@ def main() -> None:
 
     initial_type = [("float_input", FloatTensorType([None, X.shape[1]]))]
     onnx_model = onnxmltools.convert_xgboost(final_model, initial_types=initial_type)
-    with open(ONNX_PATH, "wb") as f:
-        f.write(onnx_model.SerializeToString())
+    onnx_model.graph.name = "LeesNiveau"
+    exported = onnx_model.SerializeToString()
+    session = ort.InferenceSession(exported)
+    actual = session.run(None, {"float_input": X})[0].ravel()
+    expected = final_model.predict(X)
+    np.testing.assert_allclose(actual, expected, atol=1e-5)
+    np.testing.assert_array_equal(apply_thresholds(actual, final_thresholds),
+                                  apply_thresholds(expected, final_thresholds))
+    ONNX_PATH.write_bytes(exported)
 
     feature_profiles = {}
     for idx, label in enumerate(CEFR_ORDER):
-        cls_rows = X[y == idx]
+        cls_rows = X[ref[y[ref] == idx]]
         if len(cls_rows) == 0:
             continue
         p25, p50, p75 = np.percentile(cls_rows, [25, 50, 75], axis=0)
@@ -139,6 +135,8 @@ def main() -> None:
     meta = {
         "version": MODEL_VERSION,
         "model_type": "regressor",
+        "training": dict(power=best_power, mode=mode, fingerprint=digest,
+                         reference_rows=len(ref), training_only_rows=len(extra)),
         "features": FEATURES,
         "labels": CEFR_ORDER,
         "nt2_levels": NT2_LEVELS,
@@ -153,20 +151,7 @@ def main() -> None:
 
     print(f"   Exported {ONNX_PATH} and {META_PATH}")
 
-    sample_text = (
-        "Het NOS Journaal in Makkelijke Taal heeft minder onderwerpen dan de andere journaals. "
-        "De presentator geeft meer uitleg en er worden geen moeilijke woorden gebruikt. "
-        "Ook het tempo en het gebruik van beeld is rustiger. "
-        "Kijkers van het eerdere weekjournaal (NOS Nieuws van de Week) vinden dat prettig, zo blijkt uit hun reacties."
-    )
-    sample_feats = np.array([extract_features(sample_text, dictionary)], dtype=np.float32)
-    raw_score = float(final_model.predict(sample_feats)[0])
-    pred_label = CEFR_ORDER[int(apply_thresholds([raw_score], final_thresholds)[0])]
-
-    print("\n5. Python Parity Check (NOS Journaal snippet):")
-    for fname, val in zip(FEATURES, sample_feats[0]):
-        print(f"   {fname:20s}: {val:.4f}")
-    print(f"   Raw Score           : {raw_score:.4f} -> {pred_label}")
+    print(f"ONNX parity verified on {len(X)} rows.")
 
 
 if __name__ == "__main__":

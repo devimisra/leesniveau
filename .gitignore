@@ -14,3 +14,5 @@ __pycache__/
 !web/leesniveau_model.onnx
 !web/model_meta.json
 model/
+
+node_modules/

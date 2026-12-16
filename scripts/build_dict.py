@@ -15,6 +15,22 @@ NT2_PATH = BASE_DIR / "data" / "NT2Lex-CGN-v01.tsv"
 OUTPUT_FILE = BASE_DIR / "web" / "dictionary.json"
 NT2_LEVELS = ["A1", "A2", "B1", "B2", "C1"]
 
+# Preserve high-frequency senses that would otherwise be lost when an
+# independent noun takes precedence over a verb inflection or abbreviation.
+COMMON_SENSES = {
+    "was": "was (zijn, to be)",
+    "las": "read (past tense of lezen, to read)",
+    "weet": "know (weten, to know)",
+    "wil": "want (willen, to want)",
+    "kan": "can (kunnen, to be able to)",
+    "meer": "more",
+    "stel": "put, suppose (stellen)",
+    "staat": "stands (staan, to stand)",
+    "leest": "reads (lezen, to read)",
+    "koop": "buy (kopen, to buy)",
+    "ok": "okay, all right",
+}
+
 MAX_GLOSSES = 3
 MAX_DEF_CHARS = 115
 POS_PRIORITY = {"noun": 0, "adj": 1, "adv": 2, "verb": 3}
@@ -115,6 +131,8 @@ def format_gloss_list(glosses: list[str]) -> str:
         sep_len = 2 if chosen else 0
         if chosen and total_len + sep_len + len(g) > MAX_DEF_CHARS:
             continue
+        if len(g) > MAX_DEF_CHARS:
+            g = g[:MAX_DEF_CHARS].rsplit(" ", 1)[0][:MAX_DEF_CHARS - 1].rstrip(" ,.") + "…"
         chosen.append(g)
         total_len += sep_len + len(g)
         if len(chosen) >= MAX_GLOSSES:
@@ -269,6 +287,10 @@ def main() -> None:
     print(f"   Merged nominal/adjectival homograph glosses into {homograph_merged} verb lemmas.")
 
     print("3. Merging definitions, Zipf scores, lemma pointers, and homograph-safe NT2Lex levels...")
+    for word, sense in COMMON_SENSES.items():
+        glosses = base_defs.get(word, "").split("; ")
+        base_defs[word] = format_gloss_list([sense, *filter(None, glosses)])
+
     mini_dict = {}
 
     for word, definition in base_defs.items():
@@ -291,7 +313,7 @@ def main() -> None:
 
         curr = next((b for t in targets if (b := resolve_base(word, t))), None)
         if curr:
-            c_val = nt2_first[word] if (word in nt2_first and mini_dict[curr][2] is None) else None
+            c_val = nt2_first.get(word)
             mini_dict[word] = ["=", curr, c_val]
             linked_count += 1
 
@@ -302,7 +324,8 @@ def main() -> None:
             nt2_only_count += 1
 
     print("4. Applying derivational & compound NT2Lex CEFR enrichment...")
-    upgraded, ptr_updated = enrich_dictionary(mini_dict)
+    direct_levels = {w: e[2] for w, e in mini_dict.items() if e[0] != "=" and e[2] is not None}
+    upgraded, ptr_updated = enrich_dictionary(mini_dict, direct_levels)
     print(f"   Upgraded {upgraded} canonical lemmas and {ptr_updated} inflection pointers.")
 
     def is_valid_tuple(val):

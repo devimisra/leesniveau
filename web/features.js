@@ -1,8 +1,7 @@
 const ABBREV_RE =
-  /\b(?:o\.a|bijv|d\.w\.z|i\.p\.v|m\.b\.v|m\.a\.w|t\.o\.v|t\.a\.v|i\.v\.m|n\.a\.v|o\.b\.v|o\.i\.d|e\.d|enz|etc|nl|dr|drs|prof|mr|ir|dhr|mw|mevr|fam|blz|pag|nr|ca|st|max|min|tel|a\.u\.b|s\.v\.p)\./gi;
-const SENT_SPLIT_RE = /[.!?]+(?:\s+|$)|\r?\n+/;
-const CLAUSE_SPLIT_RE =
-  /[,;:()–—]+|\b(?:en|maar|want|of|dus|omdat|dat|toen|terwijl|hoewel|indien|zodat|waardoor|waarbij|als|wanneer|omtrent)\b/gi;
+  /(?<![\p{L}\p{N}_])(?:o\.a|bijv|d\.w\.z|i\.p\.v|m\.b\.v|m\.a\.w|t\.o\.v|t\.a\.v|i\.v\.m|n\.a\.v|o\.b\.v|o\.i\.d|e\.d|enz|etc|nl|dr|drs|prof|mr|ir|dhr|mw|mevr|fam|blz|pag|nr|ca|st|max|min|tel|a\.u\.b|s\.v\.p)\./giu;
+const SENT_SPLIT_RE = /[.!?]+(?:\s+|$)|\r?\n+/g;
+const CLAUSE_SPLIT_RE = /^(?:en|maar|want|of|dus|omdat|dat|toen|terwijl|hoewel|indien|zodat|waardoor|waarbij|als|wanneer|omtrent)$/i;
 const WORD_RE = /[A-Za-zÀ-ÖØ-öø-ÿ]+(?:['-][A-Za-zÀ-ÖØ-öø-ÿ]+)*/g;
 export const LONG_TEXT_WORD_LIMIT = 350;
 const CHUNK_TARGET_WORDS = 200;
@@ -54,7 +53,7 @@ function lookupExact(dictionary, lower) {
     if (!Array.isArray(base)) {
       return { lemma: lower, d: null, z: 0, c: ptrC };
     }
-    const c = base[2] !== undefined && base[2] !== null ? base[2] : ptrC;
+    const c = ptrC ?? base[2] ?? null;
     return {
       lemma: baseWord,
       d: base[0] !== undefined ? base[0] : null,
@@ -133,14 +132,6 @@ export function findSeparableMatches(clauseWords, dictionary) {
   }
 
   return matches;
-}
-
-// Split raw sentence string into word arrays per clause (shared by feature extraction & UI)
-function splitSentenceClauses(sentenceStr) {
-  return sentenceStr
-    .split(CLAUSE_SPLIT_RE)
-    .map(c => c.match(WORD_RE) || [])
-    .filter(words => words.length > 0);
 }
 
 function expandStemCandidates(base, vowels) {
@@ -251,8 +242,7 @@ export function resolveInflectedUi(dictionary, rawWord) {
   return null;
 }
 
-export function resolveWithUiFallback(dictionary, rawWord) {
-  const direct = resolveEntry(dictionary, rawWord);
+export function resolveWithUiFallback(dictionary, rawWord, direct = resolveEntry(dictionary, rawWord)) {
   if (direct && direct.d) return direct;
 
   const inflected = resolveInflectedUi(dictionary, rawWord);
@@ -377,66 +367,72 @@ export function scoreToBarPercent(score, thresholds) {
   return ((idx + frac) / 6) * 100;
 }
 
-// Shared sentence/clause tokenizer (1-to-1 with scripts/nlp_features.py)
-// Returns array of sentences, where each sentence is an array of clause word arrays
+// Preserve offsets into the normalized passage, including conjunctions that
+// the trained model treats as clause separators rather than lexical features.
 export function splitSentences(text) {
-  const cleaned = text
-    .trim()
-    .replace(/’/g, "'")
+  const clean = text.normalize("NFC").replace(/’/g, "'")
     .replace(ABBREV_RE, m => m.replace(/\./g, "·"));
-
-  return cleaned
-    .split(SENT_SPLIT_RE)
-    .map(s => s.trim())
-    .filter(Boolean)
-    .map(s => splitSentenceClauses(s))
-    .filter(clauses => clauses.length > 0);
+  const sentences = [];
+  let start = 0;
+  function append(end) {
+    const source = clean.slice(start, end);
+    const words = [];
+    const clauses = [];
+    let clause = [];
+    let last = 0;
+    for (const match of source.matchAll(WORD_RE)) {
+      const raw = match[0];
+      const boundary = CLAUSE_SPLIT_RE.test(raw);
+      if (boundary || /[,;:()–—]/.test(source.slice(last, match.index))) {
+        if (clause.length) clauses.push(clause);
+        clause = [];
+      }
+      const token = {raw, offset: start + match.index, sep: null};
+      words.push(token);
+      if (!boundary) clause.push(token);
+      last = match.index + raw.length;
+    }
+    if (clause.length) clauses.push(clause);
+    if (words.length) sentences.push({start, end, words, clauses});
+    start = end;
+  }
+  for (const match of clean.matchAll(SENT_SPLIT_RE)) append(match.index + match[0].length);
+  if (start < clean.length) append(clean.length);
+  return sentences;
 }
 
-// Compute the 11-feature vector + UI stats from tokenized sentence clauses
-export function extractFeaturesFromSentences(sentClauseLists, dictionary, modelMeta) {
+function prepareSentence(sentence, dictionary) {
+  if (sentence.tokens && sentence.dictionary === dictionary) return;
+  const tokens = [];
+  for (const clause of sentence.clauses) {
+    const matches = findSeparableMatches(clause.map(w => w.raw), dictionary);
+    for (const [i, word] of clause.entries()) {
+      const sep = matches.get(i);
+      word.sep = sep;
+      if (sep?.role === "particle") continue;
+      const resolved = sep?.resolved ?? resolveEntry(dictionary, word.raw);
+      const comp = !sep && (!resolved || (!resolved.d && resolved.z <= 0))
+        ? splitCompound(dictionary, word.raw) : null;
+      word.resolved = resolved;
+      word.comp = comp;
+      tokens.push({wordLen: sep?.surfaceLength ?? word.raw.length, rawWord: word.raw,
+        resolved, comp, tokIdx: tokens.length, offset: word.offset});
+    }
+  }
+  sentence.tokens = tokens;
+  sentence.dictionary = dictionary;
+}
+
+export function extractFeaturesFromSentences(sentences, dictionary, modelMeta) {
   const rareThreshold = modelMeta.rare_zipf_threshold ?? 4.0;
   const sentLengths = [];
-  const mergedTokens = []; // { wordLen, rawWord, resolved, comp, tokIdx }
-
-  for (const clauses of sentClauseLists) {
-    let sentWordCount = 0;
-    let tokIdxInSent = 0;
-    for (const clauseWords of clauses) {
-      const sepMatches = findSeparableMatches(clauseWords, dictionary);
-      for (let i = 0; i < clauseWords.length; i++) {
-        const sep = sepMatches.get(i);
-        if (sep) {
-          if (sep.role === "particle") continue;
-          sentWordCount++;
-          mergedTokens.push({
-            wordLen: sep.surfaceLength,
-            rawWord: clauseWords[i],
-            resolved: sep.resolved,
-            comp: null,
-            tokIdx: tokIdxInSent
-          });
-          tokIdxInSent++;
-        } else {
-          const w = clauseWords[i];
-          sentWordCount++;
-          const resolved = resolveEntry(dictionary, w);
-          let comp = null;
-          if (!resolved || (!resolved.d && resolved.z <= 0)) {
-            comp = splitCompound(dictionary, w);
-          }
-          mergedTokens.push({
-            wordLen: w.length,
-            rawWord: w,
-            resolved,
-            comp,
-            tokIdx: tokIdxInSent
-          });
-          tokIdxInSent++;
-        }
-      }
-    }
-    if (sentWordCount > 0) sentLengths.push(sentWordCount);
+  const mergedTokens = [];
+  let surfaceWords = 0;
+  for (const sentence of sentences) {
+    prepareSentence(sentence, dictionary);
+    surfaceWords += sentence.words.length;
+    if (sentence.tokens.length) sentLengths.push(sentence.tokens.length);
+    for (const token of sentence.tokens) mergedTokens.push(token);
   }
 
   const numWords = mergedTokens.length;
@@ -444,7 +440,7 @@ export function extractFeaturesFromSentences(sentClauseLists, dictionary, modelM
   if (numWords === 0 || numSents === 0) return null;
 
   const avgSentLen = numWords / numSents;
-  const maxSentLen = Math.max(...sentLengths);
+  const maxSentLen = sentLengths.reduce((max, len) => Math.max(max, len), 0);
   const variance = sentLengths.reduce((sum, len) => sum + (len - avgSentLen) ** 2, 0) / numSents;
   const stdSentLen = Math.sqrt(variance);
 
@@ -523,43 +519,73 @@ export function extractFeaturesFromSentences(sentClauseLists, dictionary, modelM
       commonNt2Oov / numWords
     ],
     stats: {
-      numWords,
-      avgSentLen,
+      numWords: surfaceWords,
+      avgSentLen: surfaceWords / sentences.length,
       a1a2Pct: (nt2A1A2 / numWords) * 100,
       b2PlusPct: (nt2B2Plus / numWords) * 100
     }
   };
 }
 
-// Group long texts (> 350 words) into ~200-word chunks matching training distribution
-export function buildChunks(sentClauseLists) {
+// Preserve normal sentence boundaries. Split very long unpunctuated passages
+// into sections too, keeping the already resolved tokens and word offsets.
+export function buildChunks(sentences) {
   const chunks = [];
   let cur = [];
   let curWords = 0;
-
-  for (const clauses of sentClauseLists) {
-    const sentWords = clauses.reduce((sum, c) => sum + c.length, 0);
-    cur.push(clauses);
-    curWords += sentWords;
+  function push(sentence) {
+    if (curWords >= 60 && curWords + sentence.words.length > CHUNK_TARGET_WORDS + 60) {
+      chunks.push({sents: cur, words: curWords});
+      cur = [];
+      curWords = 0;
+    }
+    cur.push(sentence);
+    curWords += sentence.words.length;
     if (curWords >= CHUNK_TARGET_WORDS) {
-      chunks.push({ sents: cur, words: curWords });
+      chunks.push({sents: cur, words: curWords});
       cur = [];
       curWords = 0;
     }
   }
-  if (cur.length > 0) {
-    if (chunks.length > 0 && curWords < 60) {
-      chunks[chunks.length - 1].sents.push(...cur);
-      chunks[chunks.length - 1].words += curWords;
-    } else {
-      chunks.push({ sents: cur, words: curWords });
+  for (const sentence of sentences) {
+    if (sentence.words.length <= CHUNK_TARGET_WORDS) {
+      push(sentence);
+      continue;
     }
+    let cursor = 0;
+    for (let i = 0; i < sentence.words.length; i += CHUNK_TARGET_WORDS) {
+      const end = i + CHUNK_TARGET_WORDS;
+      const words = sentence.words.slice(i, end);
+      const stop = sentence.words[end]?.offset ?? sentence.end;
+      const first = cursor;
+      while (cursor < sentence.tokens.length && sentence.tokens[cursor].offset < stop) cursor++;
+      push({words, tokens: sentence.tokens.slice(first, cursor), dictionary: sentence.dictionary});
+    }
+  }
+  if (curWords < 60 && chunks.length) {
+    chunks.at(-1).sents.push(...cur);
+    chunks.at(-1).words += curWords;
+  } else if (curWords) {
+    chunks.push({sents: cur, words: curWords});
   }
   return chunks;
 }
 
+// The evaluation script uses the same section boundaries as browser inference.
+export function preparePassage(text, dictionary, meta) {
+  const sentences = splitSentences(text);
+  const overall = extractFeaturesFromSentences(sentences, dictionary, meta);
+  const sections = overall && overall.stats.numWords > LONG_TEXT_WORD_LIMIT
+    ? buildChunks(sentences).map(chunk => ({
+        words: chunk.words,
+        features: extractFeaturesFromSentences(chunk.sents, dictionary, meta)?.features
+      })).filter(section => section.features)
+    : [];
+  return {sentences, overall, sections};
+}
+
 // Classify a resolved entry or surface token for UI vocabulary highlighting (A1–C1 + Rare/Compound)
-export function classifyResolvedEntry(resolved, rawSegment, dictionary, modelMeta) {
+export function classifyResolvedEntry(resolved, rawSegment, dictionary, modelMeta, compound) {
   const rareThreshold = modelMeta.rare_zipf_threshold ?? 4.0;
   const nt2Labels = modelMeta.nt2_levels || ["A1", "A2", "B1", "B2", "C1"];
 
@@ -573,7 +599,7 @@ export function classifyResolvedEntry(resolved, rawSegment, dictionary, modelMet
 
     if (!definition) {
       const inflected = resolveInflectedUi(dictionary, rawSegment);
-      const comp = !inflected ? splitCompound(dictionary, rawSegment) : null;
+      const comp = !inflected ? (compound === undefined ? splitCompound(dictionary, rawSegment) : compound) : null;
       definition =
         inflected?.d ||
         comp?.d ||
@@ -604,7 +630,7 @@ export function classifyResolvedEntry(resolved, rawSegment, dictionary, modelMet
   }
 
   if (!resolved || !resolved.d) {
-    const compound = splitCompound(dictionary, rawSegment);
+    if (compound === undefined) compound = splitCompound(dictionary, rawSegment);
     if (compound) {
       return {
         key: compound.lemma,

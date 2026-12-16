@@ -1,17 +1,13 @@
 import {
-  splitSentences,
-  extractFeaturesFromSentences,
-  buildChunks,
+  preparePassage,
   classifyResolvedEntry,
-  findSeparableMatches,
   resolveWithUiFallback,
   splitCompound,
   applyThresholds,
   getBorderlineNote,
   scoreToBarPercent,
-  escapeHtml,
-  LONG_TEXT_WORD_LIMIT
-} from "./features.js?v=1.6.21";
+  escapeHtml
+} from "./features.js?v=1.7.0";
 
 let dictionary = null;
 let modelMeta = null;
@@ -36,7 +32,7 @@ const EXPLAIN_SPECS = [
   {
     key: "avg_sent_len",
     idx: 0,
-    label: "Average sentence length",
+    label: "Model tokens per sentence",
     higherIsHarder: true,
     fmt: v => `${v.toFixed(1)} words`
   },
@@ -63,86 +59,33 @@ const EXPLAIN_SPECS = [
   }
 ];
 
-function buildSentenceSpans(text) {
-  const spans = [];
-  const boundaryRe = /[.!?]+(?:\s+|$)|\r?\n+/g;
-  let last = 0;
-  let match;
-  while ((match = boundaryRe.exec(text)) !== null) {
-    const end = match.index + match[0].length;
-    const cleanText = text.slice(last, end).replace(/\s+/g, " ").trim();
-    if (cleanText) {
-      spans.push({ start: last, end, cleanText });
+function renderAnnotatedText(text, sentences, dictionary, modelMeta) {
+  const vocab = new Map();
+  const sentenceTexts = [];
+  const html = [];
+  let cursor = 0;
+  for (const [index, sentence] of sentences.entries()) {
+    const context = text.slice(sentence.start, sentence.end).replace(/\s+/g, " ").trim();
+    sentenceTexts.push(context);
+    for (const word of sentence.words) {
+      const token = text.slice(word.offset, word.offset + word.raw.length);
+      const resolved = word.sep?.resolved ?? resolveWithUiFallback(dictionary, word.raw, word.resolved);
+      const item = classifyResolvedEntry(resolved, word.raw, dictionary, modelMeta, word.comp);
+      if (item && !vocab.has(item.key)) vocab.set(item.key, {...item, sentence: context});
+      const sep = word.sep ? ` data-sep="${escapeHtml(word.sep.resolved.lemma)}"` : "";
+      const hl = item ? ` hl hl-${item.cssKey}` : "";
+      const tab = cursor === 0 ? 0 : -1;
+      html.push(escapeHtml(text.slice(cursor, word.offset)),
+        `<span role="button" tabindex="${tab}" class="word-token${hl}" data-sent="${index}"${sep}>${escapeHtml(token)}</span>`);
+      cursor = word.offset + word.raw.length;
     }
-    last = end;
   }
-  if (last < text.length) {
-    const cleanText = text.slice(last).replace(/\s+/g, " ").trim();
-    if (cleanText) {
-      spans.push({ start: last, end: text.length, cleanText });
-    }
-  }
-  return spans;
+  html.push(escapeHtml(text.slice(cursor)));
+  return {annotatedHtml: html.join(""), sentenceTexts,
+    vocabItems: [...vocab.values()].sort((a,b) => a.sortRank - b.sortRank)};
 }
 
-function renderAnnotatedText(rawText, sentClauseLists) {
-  const sentenceSpans = buildSentenceSpans(rawText);
-  const flatClauseWords = [];
-
-  for (const clauses of sentClauseLists) {
-    for (const clauseWords of clauses) {
-      const sepMap = findSeparableMatches(clauseWords, dictionary);
-      for (let i = 0; i < clauseWords.length; i++) {
-        flatClauseWords.push({
-          word: clauseWords[i],
-          sep: sepMap.get(i) || null
-        });
-      }
-    }
-  }
-
-  const vocabMap = new Map();
-  let ptr = 0;
-  let spanIdx = 0;
-
-  const html = rawText.replace(
-    /[A-Za-zÀ-ÖØ-öø-ÿ]+(?:['’-][A-Za-zÀ-ÖØ-öø-ÿ]+)*/g,
-    (token, offset) => {
-      const normToken = token.replace(/’/g, "'");
-      let sep = null;
-      if (ptr < flatClauseWords.length && flatClauseWords[ptr].word === normToken) {
-        sep = flatClauseWords[ptr].sep;
-        ptr++;
-      }
-
-      while (spanIdx < sentenceSpans.length - 1 && offset >= sentenceSpans[spanIdx].end) {
-        spanIdx++;
-      }
-      const sourceSentence = sentenceSpans[spanIdx]?.cleanText || "";
-
-      const resolved = sep ? sep.resolved : resolveWithUiFallback(dictionary, token);
-      const vocabInfo = classifyResolvedEntry(resolved, token, dictionary, modelMeta);
-      const sepAttr = sep ? ` data-sep="${escapeHtml(sep.resolved.lemma)}"` : "";
-
-      if (vocabInfo) {
-        if (!vocabMap.has(vocabInfo.key)) {
-          vocabMap.set(vocabInfo.key, { ...vocabInfo, sentence: sourceSentence });
-        }
-        return `<span class="word-token hl hl-${vocabInfo.cssKey}" data-word="${escapeHtml(token)}" data-cefr-rank="${vocabInfo.cefrRank}" data-sent="${spanIdx}"${sepAttr}>${escapeHtml(token)}</span>`;
-      }
-      return `<span class="word-token" data-word="${escapeHtml(token)}" data-sent="${spanIdx}"${sepAttr}>${escapeHtml(token)}</span>`;
-    }
-  );
-
-  const vocabItems = Array.from(vocabMap.values()).sort((a, b) => a.sortRank - b.sortRank);
-  return {
-    annotatedHtml: html,
-    vocabItems,
-    sentenceTexts: sentenceSpans.map(s => s.cleanText)
-  };
-}
-
-function buildWhyThisLevel(features, predLabel) {
+function buildWhyThisLevel(features, predLabel, modelMeta) {
   const profile = modelMeta?.feature_profiles?.[predLabel];
   if (!profile || !Array.isArray(features)) return [];
 
@@ -206,11 +149,15 @@ function formatEntryTag(entry, nt2Labels, extraLabel = null) {
 }
 
 function badgeForEntry(entry, nt2Labels, fallbackBadge = "Custom", fallbackCss = "custom") {
-  if (entry && entry.c !== null && entry.c !== undefined && nt2Labels[entry.c]) {
-    const lvl = nt2Labels[entry.c];
-    return { badge: lvl, cssKey: lvl.toLowerCase() };
+  if (entry?.c != null && nt2Labels[entry.c]) {
+    const badge = nt2Labels[entry.c];
+    return { badge, cssKey: badge.toLowerCase(), cefrRank: entry.c };
   }
-  return { badge: fallbackBadge, cssKey: fallbackCss };
+  if (fallbackBadge === "Compound") return {badge: "Compound", cssKey: "rare", cefrRank: 2};
+  if (entry?.d && entry.z > 0 && entry.z < modelMeta.rare_zipf_threshold) {
+    return {badge: `Rare · ${entry.z}`, cssKey: "rare", cefrRank: 3};
+  }
+  return {badge: fallbackBadge, cssKey: fallbackCss};
 }
 
 function getWordLookupInfo(rawWord, sepLemma = null) {
@@ -228,7 +175,7 @@ function getWordLookupInfo(rawWord, sepLemma = null) {
         lemma: sepResolved.lemma,
         tag: formatEntryTag(sepResolved, nt2Labels, "separable verb"),
         meaning,
-        ...badgeForEntry(sepResolved, nt2Labels, "Rare", "rare")
+        ...badgeForEntry(sepResolved, nt2Labels)
       };
     }
   }
@@ -240,7 +187,7 @@ function getWordLookupInfo(rawWord, sepLemma = null) {
       lemma: resolved.lemma,
       tag: formatEntryTag(resolved, nt2Labels),
       meaning: resolved.d,
-      ...badgeForEntry(resolved, nt2Labels, "Rare", "rare")
+      ...badgeForEntry(resolved, nt2Labels)
     };
   }
 
@@ -262,7 +209,7 @@ function getWordLookupInfo(rawWord, sepLemma = null) {
       lemma: resolved.lemma,
       tag: formatEntryTag(resolved, nt2Labels),
       meaning: "In Dutch curriculum (no English translation yet)",
-      ...badgeForEntry(resolved, nt2Labels, "Rare", "rare")
+      ...badgeForEntry(resolved, nt2Labels)
     };
   }
 
@@ -277,78 +224,74 @@ function getWordLookupInfo(rawWord, sepLemma = null) {
   };
 }
 
-self.onmessage = event => {
-  const { type, id, payload } = event.data;
+let ort;
+let session;
 
-  if (type === "INIT") {
-    dictionary = payload.dictionary;
-    modelMeta = payload.modelMeta;
-    self.postMessage({ type: "INIT_DONE", id });
-    return;
+async function initialize() {
+  ort = await import("./vendor/ort.wasm.min.mjs");
+  ort.env.wasm.numThreads = 1;
+  ort.env.wasm.wasmPaths = new URL("./vendor/", self.location.href).href;
+  async function json(path) {
+    const response = await fetch(path);
+    if (!response.ok) throw new Error(`HTTP ${response.status} loading ${path}`);
+    return response.json();
   }
+  const version = new URL(self.location.href).search;
+  [dictionary, modelMeta, session] = await Promise.all([
+    json("./dictionary.json" + version), json("./model_meta.json" + version),
+    ort.InferenceSession.create("./leesniveau_model.onnx" + version, {executionProviders: ["wasm"]})
+  ]);
+  return modelMeta.version;
+}
 
-  if (type === "ANALYZE") {
-    const { text, rawScores } = payload;
-    const thresholds = modelMeta.thresholds;
-    const labels = modelMeta.labels;
-    const sentClauseLists = splitSentences(text);
-    const overallExtraction = extractFeaturesFromSentences(sentClauseLists, dictionary, modelMeta);
+async function score(rows) {
+  const cols = rows[0].length;
+  const flat = new Float32Array(rows.length * cols);
+  rows.forEach((row, i) => flat.set(row, i * cols));
+  const tensor = new ort.Tensor("float32", flat, [rows.length, cols]);
+  const outputs = await session.run({[session.inputNames[0]]: tensor});
+  return outputs[session.outputNames[0]].data;
+}
 
-    if (!overallExtraction) {
-      self.postMessage({ type: "ANALYZE_RESULT", id, payload: { empty: true } });
-      return;
-    }
-
-    const totalWords = overallExtraction.stats.numWords;
-    let finalScore = rawScores[0];
-    let chunkSummary = null;
-
-    if (totalWords > LONG_TEXT_WORD_LIMIT) {
-      const chunks = buildChunks(sentClauseLists);
-      if (chunks.length > 1) {
-        const chunkScores = chunks.map((_, idx) => rawScores[idx + 1] ?? rawScores[0]);
-        const totalChunkWords = chunks.reduce((sum, c) => sum + c.words, 0) || 1;
-        finalScore =
-          chunks.reduce((sum, c, idx) => sum + chunkScores[idx] * c.words, 0) / totalChunkWords;
-        chunkSummary = {
-          chunkCount: chunks.length,
-          levelDistribution: chunkScores.map(s => labels[applyThresholds(s, thresholds)])
-        };
-      }
-    }
-
-    const predIdx = applyThresholds(finalScore, thresholds);
-    const predLabel = labels[predIdx];
-    const borderlineRaw = getBorderlineNote(finalScore, thresholds, labels);
-    const borderlineText = borderlineRaw
-      ? borderlineRaw.replace(/^\s*·\s*/, "").replace(/^b/, "B")
-      : "";
-    const markerPercent = scoreToBarPercent(finalScore, thresholds);
-    const { annotatedHtml, vocabItems, sentenceTexts } = renderAnnotatedText(text, sentClauseLists);
-    const whyDrivers = buildWhyThisLevel(overallExtraction.features, predLabel);
-
-    self.postMessage({
-      type: "ANALYZE_RESULT",
-      id,
-      payload: {
-        empty: false,
-        predLabel,
-        levelDesc: CEFR_DESCRIPTIONS[predLabel] || "",
-        borderlineText,
-        markerPercent,
-        stats: overallExtraction.stats,
-        chunkSummary,
-        annotatedHtml,
-        vocabItems,
-        sentenceTexts,
-        whyDrivers
-      }
-    });
-    return;
+export async function analyze(input, dict, meta, predict = score) {
+  const text = input.normalize("NFC");
+  const {sentences, overall, sections} = preparePassage(text, dict, meta);
+  if (!overall) return {empty: true};
+  const {thresholds, labels} = meta;
+  const split = sections.length > 1;
+  const scores = await predict(split ? sections.map(c => c.features) : [overall.features]);
+  if (scores.length !== (split ? sections.length : 1) || !scores.every(Number.isFinite)) {
+    throw new Error("Missing or invalid model score");
   }
+  const finalScore = split
+    ? sections.reduce((sum,c,i) => sum + c.words * scores[i], 0) /
+      sections.reduce((sum,c) => sum + c.words, 0)
+    : scores[0];
+  const predLabel = labels[applyThresholds(finalScore, thresholds)];
+  return {
+    empty: false, predLabel, levelDesc: CEFR_DESCRIPTIONS[predLabel],
+    borderlineText: getBorderlineNote(finalScore, thresholds, labels)
+      .replace(/^\s*·\s*/, "").replace(/^b/, "B"),
+    markerPercent: scoreToBarPercent(finalScore, thresholds),
+    stats: overall.stats,
+    chunkSummary: split ? {
+      chunkCount: sections.length,
+      levelDistribution: Array.from(scores, value => labels[applyThresholds(value, thresholds)])
+    } : null,
+    ...renderAnnotatedText(text, sentences, dict, meta),
+    whyDrivers: buildWhyThisLevel(overall.features, predLabel, meta)
+  };
+}
 
-  if (type === "LOOKUP_WORD") {
-    const info = getWordLookupInfo(payload.word, payload.sepLemma || null);
-    self.postMessage({ type: "LOOKUP_RESULT", id, payload: info });
+if (typeof self !== "undefined") self.onmessage = async ({data: {type, id, payload}}) => {
+  try {
+    let result;
+    if (type === "INIT") result = await initialize();
+    else if (type === "ANALYZE") result = await analyze(payload.text, dictionary, modelMeta);
+    else if (type === "LOOKUP_WORD") result = getWordLookupInfo(payload.word, payload.sepLemma);
+    else throw new Error("Unknown worker request");
+    self.postMessage({id, payload: result});
+  } catch (error) {
+    self.postMessage({id, error: error.message});
   }
 };

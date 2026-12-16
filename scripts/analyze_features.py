@@ -1,8 +1,6 @@
 import json
-import warnings
 import numpy as np
 import pandas as pd
-import xgboost as xgb
 import shap
 import matplotlib
 matplotlib.use("Agg")
@@ -14,50 +12,28 @@ from sklearn.metrics import (
     mean_absolute_error,
     recall_score,
 )
-from sklearn.model_selection import StratifiedKFold
-
-from modeling_utils import (
-    apply_thresholds,
-    build_model,
-    compute_sample_weights,
-    fit_thresholds,
-    load_corpus,
-)
-from nlp_features import (
-    CEFR_ORDER,
-    EXTRA_DATA_PATH,
-    FEATURES,
-    LOG_DIR,
-    META_PATH,
-    MODEL_VERSION,
-    extract_features_dict,
-    load_dictionary,
-)
-
-warnings.filterwarnings("ignore")
-
-SAMPLE_WEIGHT_POWER = 1.00
+from modeling_utils import DIAGNOSTICS, fingerprint, load_corpus
+from nlp_features import CEFR_ORDER, FEATURES, LOG_DIR, META_PATH, MODEL_VERSION
 
 
 def main() -> None:
     LOG_DIR.mkdir(parents=True, exist_ok=True)
-
-    print("1. Loading unified dictionary.json and dataset...")
-    dictionary = load_dictionary()
-    df, stats = load_corpus()
-    if stats["extra_rows"]:
-        print(f"   Merging {stats['extra_rows']} rows from {EXTRA_DATA_PATH}...")
-
-    y = df["target"].values
-    print(
-        f"   Deduplicated corpus: {stats['before_n']} -> {stats['unique_n']} unique texts "
-        f"(dropped {stats['dropped_conflicts']} conflicting duplicates)"
-    )
-
-    print(f"2. Extracting 11 JS-parity features (v{MODEL_VERSION}) for {len(df)} texts...")
-    feat_df = pd.DataFrame([extract_features_dict(t, dictionary) for t in df["text"]])
-    X = feat_df[FEATURES].astype(np.float32)
-    df["num_words"] = feat_df["num_words"]
+    df, _ = load_corpus()
+    meta = json.loads(META_PATH.read_text(encoding="utf-8"))
+    digest = fingerprint(df)
+    if not DIAGNOSTICS.exists() or meta["training"]["fingerprint"] != digest:
+        raise RuntimeError("Run scripts/train_model.py before regenerating diagnostics.")
+    df = df[df.origin == "reference"].reset_index(drop=True)
+    y = df.target.to_numpy()
+    with np.load(DIAGNOSTICS) as data:
+        if str(data["fingerprint"]) != digest:
+            raise RuntimeError("Validation data is stale. Rerun training.")
+        X = pd.DataFrame(data["features"], columns=FEATURES)
+        df["num_words"] = data["lengths"]
+        oof_raw, oof_tuned, oof_shap = data["raw"], data["pred"], data["shap"]
+        train_rmse_folds, val_rmse_folds = data["train"], data["valid"]
+        print("Outer fold configurations", data["settings"])
+    final_thresholds = meta["thresholds"]
 
     print("\n--- Dataset Overview ---")
     for idx, lvl in enumerate(CEFR_ORDER):
@@ -68,51 +44,8 @@ def main() -> None:
             f"min/max: {sub['num_words'].min():3d}/{sub['num_words'].max():4d}"
         )
 
-    print("\n3. Running 5-fold Stratified CV (learning curves + OOF predictions + OOF SHAP)...")
-    skf = StratifiedKFold(n_splits=5, shuffle=True, random_state=42)
-
-    oof_raw = np.zeros(len(y), dtype=float)
-    oof_tuned = np.zeros(len(y), dtype=int)
-    oof_shap = np.zeros((len(y), len(FEATURES)), dtype=float)
-    train_rmse_folds = []
-    val_rmse_folds = []
-
-    for fold, (tr_idx, va_idx) in enumerate(skf.split(X, y), start=1):
-        X_tr, X_va = X.iloc[tr_idx], X.iloc[va_idx]
-        y_tr, y_va = y[tr_idx], y[va_idx]
-
-        sw_tr = compute_sample_weights(y_tr, power=SAMPLE_WEIGHT_POWER)
-        sw_va = compute_sample_weights(y_va, power=SAMPLE_WEIGHT_POWER)
-
-        model = build_model(eval_metric="rmse")
-        model.fit(
-            X_tr, y_tr,
-            sample_weight=sw_tr,
-            eval_set=[(X_tr, y_tr), (X_va, y_va)],
-            sample_weight_eval_set=[sw_tr, sw_va],
-            verbose=False,
-        )
-
-        evals = model.evals_result()
-        train_rmse_folds.append(evals["validation_0"]["rmse"])
-        val_rmse_folds.append(evals["validation_1"]["rmse"])
-
-        tr_scores = model.predict(X_tr)
-        va_scores = model.predict(X_va)
-        oof_raw[va_idx] = va_scores
-
-        t_fold = fit_thresholds(y_tr, tr_scores)
-        oof_tuned[va_idx] = apply_thresholds(va_scores, t_fold)
-
-        explainer = shap.TreeExplainer(model)
-        oof_shap[va_idx] = explainer.shap_values(X_va)
-
-        fold_qwk = cohen_kappa_score(y_va, oof_tuned[va_idx], weights="quadratic")
-        fold_mae = mean_absolute_error(y_va, oof_tuned[va_idx])
-        print(f"   Fold {fold} | Val RMSE: {evals['validation_1']['rmse'][-1]:.4f} | MAE: {fold_mae:.3f} | QWK: {fold_qwk:.3f}")
-
     diffs = np.abs(y - oof_tuned)
-    print("\n--- Overall 5-Fold OOF Metrics (Tuned Thresholds) ---")
+    print("\n--- Nested 5-Fold OOF Metrics (ELG only) ---")
     print(
         f"   Exact: {np.mean(diffs == 0):.1%} | Adj(±1): {np.mean(diffs <= 1):.1%} | "
         f"Off(≥2): {np.mean(diffs >= 2):.1%} | MAE: {mean_absolute_error(y, oof_tuned):.3f} | "
@@ -127,8 +60,8 @@ def main() -> None:
     df["abs_err"] = diffs
     df["len_bucket"] = pd.cut(
         df["num_words"],
-        bins=[0, 30, 80, 200, 500, 100000],
-        labels=["<30", "30-80", "80-200", "200-500", "500+"],
+        bins=[0, 29, 80, 200, 500, np.inf], include_lowest=True,
+        labels=["<30", "30-80", "81-200", "201-500", "501+"],
     )
     print("--- Performance by Text Length (Words) ---")
     for bucket, grp in df.groupby("len_bucket", observed=False):
@@ -141,15 +74,6 @@ def main() -> None:
             f"Off(≥2): {(grp['abs_err'] >= 2).mean():5.1%} | "
             f"MAE: {grp['abs_err'].mean():.3f}"
         )
-
-    if META_PATH.exists():
-        final_thresholds = json.loads(META_PATH.read_text(encoding="utf-8")).get("thresholds") or fit_thresholds(y, oof_raw)
-    else:
-        final_thresholds = fit_thresholds(y, oof_raw)
-
-    sw_full = compute_sample_weights(y, power=SAMPLE_WEIGHT_POWER)
-    final_model = build_model(eval_metric="rmse")
-    final_model.fit(X, y, sample_weight=sw_full)
 
     print(f"\n4. Saving diagnostic plots to {LOG_DIR}/...")
 
@@ -223,13 +147,9 @@ def main() -> None:
 
     # --- Plot 4: Native XGBoost Gain Importance ---
     fig, ax = plt.subplots(figsize=(9, 6))
-    xgb.plot_importance(
-        final_model,
-        ax=ax,
-        importance_type="gain",
-        title=f"XGBoost Feature Importance (Information Gain, 11 Features, v{MODEL_VERSION})",
-        show_values=False,
-    )
+    gain = pd.Series(meta["feature_importance"]).sort_values()
+    gain.plot.barh(ax=ax)
+    ax.set_title(f"Normalized XGBoost gain (v{MODEL_VERSION})")
     plt.tight_layout()
     plt.savefig(LOG_DIR / "xgboost_gain.png", dpi=150)
     plt.close()
@@ -255,7 +175,7 @@ def main() -> None:
     severe["true_label"] = severe["target"].map(lambda i: CEFR_ORDER[i])
     severe["pred_label"] = severe["oof_pred"].map(lambda i: CEFR_ORDER[i])
     severe["raw_err"] = np.abs(severe["target"] - severe["oof_raw"])
-    severe["text_preview"] = severe["text"].str.replace(r"\s+", " ", regex=True).str.slice(0, 140)
+    severe["text_preview"] = severe["text"].str.replace(r"\s+", " ", regex=True).str.slice(0, 140).str.rstrip()
     severe = severe.sort_values(by="raw_err", ascending=False)
 
     err_cols = ["true_label", "pred_label", "oof_raw", "num_words", "text_preview"]

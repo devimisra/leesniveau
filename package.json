@@ -1,0 +1,12 @@
+{
+  "name": "leesniveau",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "test": "node tests/worker.mjs",
+    "test:browser": "node tests/browser.cjs"
+  },
+  "devDependencies": {
+    "playwright-core": "1.48.2"
+  }
+}

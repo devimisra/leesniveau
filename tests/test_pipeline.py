@@ -97,3 +97,35 @@ def test_web_version_lockstep():
     readme_sw = re.search(r"Service Worker\s*\(`v([^`]+)`\)", readme)
     if readme_sw:
         assert readme_sw.group(1) == version, f"README.md Service Worker (v{readme_sw.group(1)}) != {version}"
+
+def test_dictionary_glosses_and_surface_levels():
+    dictionary = load_dictionary()
+    for word, verb in {"las": "lezen", "was": "zijn", "weet": "weten", "kan": "kunnen"}.items():
+        assert verb in resolve_entry(word, dictionary)[1]
+    for word in ("kilo", "chocola"):
+        assert resolve_entry(word, dictionary)[3] == 0
+    assert all(len(entry[0] or "") <= 115 for entry in dictionary.values())
+    assert all(entry[2] in {None, 0, 1, 2, 3, 4} for entry in dictionary.values())
+
+
+def test_cefr_enrichment_is_idempotent():
+    from enrich_dict_cefr import enrich_dictionary
+
+    data = {"werken": ["to work", 5, 0], "werkloos": ["unemployed", 4, None],
+            "werkloosheid": ["unemployment", 4, None], "werklozen": ["=", "werkloos", None]}
+    direct = {"werken": 0}
+    assert enrich_dictionary(data, direct) == (1, 1)
+    assert enrich_dictionary(data, direct) == (0, 0)
+    assert data["werkloosheid"][2] is None
+    assert data["werklozen"][2] == 1
+
+
+def test_training_metadata():
+    from nlp_features import FEATURES, MODEL_VERSION
+
+    meta = json.loads((WEB_DIR / "model_meta.json").read_text())
+    assert meta["version"] == MODEL_VERSION
+    assert meta["features"] == FEATURES
+    assert np.all(np.diff(meta["thresholds"]) > 0)
+    assert meta["training"]["reference_rows"] > 0
+    assert meta["training"]["mode"] in ("default", "tuned")

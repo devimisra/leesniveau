@@ -490,9 +490,27 @@ button,
   cursor: pointer;
 }
 
-.word-token.dimmed-token {
-  opacity: 0.22;
-  transition: opacity 0.15s ease;
+.word-token:focus-visible {
+  outline: 2px solid var(--accent);
+}
+
+.annotated-text[data-filter="a1"] .hl:not(.hl-a1),
+.annotated-text[data-filter="a2"] .hl:not(.hl-a2),
+.annotated-text[data-filter="b1"] .hl:not(.hl-b1),
+.annotated-text[data-filter="b2"] .hl:not(.hl-b2),
+.annotated-text[data-filter="c1"] .hl:not(.hl-c1),
+.annotated-text[data-filter="rare"] .hl:not(.hl-rare),
+.annotated-text[data-filter="all"][data-minimum="1"] .hl-a1,
+.annotated-text[data-filter="all"][data-minimum="2"] .hl-a1,
+.annotated-text[data-filter="all"][data-minimum="2"] .hl-a2,
+.annotated-text[data-filter="all"][data-minimum="3"] .hl-a1,
+.annotated-text[data-filter="all"][data-minimum="3"] .hl-a2,
+.annotated-text[data-filter="all"][data-minimum="3"] .hl-b1,
+.annotated-text[data-filter="all"][data-minimum="4"] .hl-a1,
+.annotated-text[data-filter="all"][data-minimum="4"] .hl-a2,
+.annotated-text[data-filter="all"][data-minimum="4"] .hl-b1,
+.annotated-text[data-filter="all"][data-minimum="4"] .hl-b2 {
+  background: transparent;
 }
 
 .highlight-controls {
@@ -677,7 +695,7 @@ button,
 .label-guide summary {
   cursor: pointer;
   font-weight: 600;
-  color: var(--primary);
+  color: var(--accent);
   user-select: none;
 }
 
@@ -739,9 +757,9 @@ button,
   font-size: 0.8rem;
   font-weight: 600;
   border-radius: 6px;
-  border: 1px solid var(--primary);
+  border: 1px solid var(--accent);
   background: #eff6ff;
-  color: var(--primary);
+  color: var(--accent);
   cursor: pointer;
 }
 

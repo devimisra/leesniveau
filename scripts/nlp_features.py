@@ -1,5 +1,6 @@
 import json
 import math
+import unicodedata
 import re
 from pathlib import Path
 import numpy as np
@@ -12,7 +13,7 @@ ONNX_PATH = ROOT_DIR / "web" / "leesniveau_model.onnx"
 META_PATH = ROOT_DIR / "web" / "model_meta.json"
 LOG_DIR = ROOT_DIR / "logs"
 
-MODEL_VERSION = "1.6.4"
+MODEL_VERSION = "1.7.0"
 CEFR_ORDER = ["A1", "A2", "B1", "B2", "C1", "C2"]
 NT2_LEVELS = ["A1", "A2", "B1", "B2", "C1"]
 CEFR_MAP = {lvl: i for i, lvl in enumerate(CEFR_ORDER)}
@@ -32,11 +33,10 @@ ABBREV_RE = re.compile(
     re.IGNORECASE,
 )
 SENT_SPLIT_RE = re.compile(r"[.!?]+(?:\s+|$)|\r?\n+")
-CLAUSE_SPLIT_RE = re.compile(
-    r"[,;:()–—]+|\b(?:en|maar|want|of|dus|omdat|dat|toen|terwijl|hoewel|"
-    r"indien|zodat|waardoor|waarbij|als|wanneer|omtrent)\b",
-    re.IGNORECASE,
+CLAUSE_WORDS = set(
+    "en maar want of dus omdat dat toen terwijl hoewel indien zodat waardoor waarbij als wanneer omtrent".split()
 )
+CLAUSE_PUNCTUATION = re.compile(r"[,;:()–—]")
 WORD_RE = re.compile(r"[A-Za-zÀ-ÖØ-öø-ÿ]+(?:['-][A-Za-zÀ-ÖØ-öø-ÿ]+)*")
 RARE_ZIPF_THRESHOLD = 4.0
 
@@ -78,7 +78,7 @@ def _lookup_exact(lower: str, dictionary: dict):
         base = dictionary.get(base_word)
         if not base:
             return (lower, None, 0.0, ptr_c)
-        c = base[2] if base[2] is not None else ptr_c
+        c = ptr_c if ptr_c is not None else base[2]
         return (base_word, base[0], base[1] if base[1] is not None else 0.0, c)
     return (lower, entry[0], entry[1] if entry[1] is not None else 0.0, entry[2])
 
@@ -279,11 +279,25 @@ def find_separable_matches(clause_words: list[str], dictionary: dict):
 
 
 def split_sentence_clauses(sentence_str: str) -> list[list[str]]:
-    return [words for c in CLAUSE_SPLIT_RE.split(sentence_str) if (words := WORD_RE.findall(c))]
+    clauses, clause = [], []
+    last = 0
+    for match in WORD_RE.finditer(sentence_str):
+        word = match.group()
+        boundary = word.lower() in CLAUSE_WORDS
+        if boundary or CLAUSE_PUNCTUATION.search(sentence_str, last, match.start()):
+            if clause:
+                clauses.append(clause)
+            clause = []
+        if not boundary:
+            clause.append(word)
+        last = match.end()
+    if clause:
+        clauses.append(clause)
+    return clauses
 
 
 def split_sentences(text: str) -> list[list[list[str]]]:
-    cleaned = text.strip().replace("’", "'")
+    cleaned = unicodedata.normalize("NFC", text).strip().replace("’", "'")
     cleaned = ABBREV_RE.sub(lambda m: m.group(0).replace(".", "·"), cleaned)
     raw_sentences = [s.strip() for s in SENT_SPLIT_RE.split(cleaned) if s.strip()]
     return [clauses for s in raw_sentences if (clauses := split_sentence_clauses(s))]

@@ -1,5 +1,7 @@
 -r requirements.txt
-matplotlib>=3.8
+fsspec[http]>=2024.6
+huggingface_hub>=0.24
+matplotlib>=3.9
 onnxmltools>=1.12
 pandas>=2.1
 Pillow>=10.0

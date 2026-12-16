@@ -1,12 +1,7 @@
-import {
-  splitSentences,
-  extractFeaturesFromSentences,
-  buildChunks,
-  escapeHtml,
-  LONG_TEXT_WORD_LIMIT
-} from "./features.js?v=1.6.21";
+import { escapeHtml } from "./features.js?v=1.7.0";
+import { normalizeUpload } from "./uploads.js?v=1.7.0";
 
-const APP_VERSION = "1.6.21";
+const APP_VERSION = "1.7.0";
 
 const SAMPLE_TEXTS = {
   a2:
@@ -70,15 +65,15 @@ const popupDefEl = document.getElementById("popupDef");
 const popupCloseEl = document.getElementById("popupClose");
 const popupStudyBtnEl = document.getElementById("popupStudyBtn");
 
-let ortSession = null;
-let inputName = null;
-let modelMeta = null;
-let dictionary = null;
+let revision = 0;
+let lookupId = 0;
+let popupAnchor = null;
+let ready = false;
 let worker = null;
 let lastVocabItems = [];
 let lastSentenceTexts = [];
-let customVocabMap = new Map();
-let removedVocabKeys = new Set();
+const customVocabMap = new Map();
+const removedVocabKeys = new Set();
 let activePopupItem = null;
 let activeVocabFilter = "all";
 let minCefrRank = 0; // Default: Show all (A1+)
@@ -205,19 +200,13 @@ function applyVocabFilter() {
     if (btn.dataset.filter === "all") {
       btn.textContent = ALL_FILTER_LABELS[minCefrRank] || "Focus";
     }
-    btn.classList.toggle("active", btn.dataset.filter === activeVocabFilter);
+    const selected = btn.dataset.filter === activeVocabFilter;
+    btn.classList.toggle("active", selected);
+    btn.setAttribute("aria-pressed", String(selected));
   });
 
-  annotatedTextEl.querySelectorAll(".word-token.hl").forEach(span => {
-    if (activeVocabFilter === "all") {
-      const rank = Number(span.dataset.cefrRank ?? 2);
-      span.classList.toggle("dimmed-token", rank < minCefrRank);
-    } else {
-      const matches = span.classList.contains(`hl-${activeVocabFilter}`);
-      span.classList.toggle("dimmed-token", !matches);
-    }
-  });
-
+  annotatedTextEl.dataset.filter = activeVocabFilter;
+  annotatedTextEl.dataset.minimum = String(minCefrRank);
   renderVocabList(lastVocabItems);
 }
 
@@ -236,24 +225,33 @@ function renderVocabList(vocabItems) {
 
   exportAnkiBtn.disabled = filtered.length === 0;
   exportCsvBtn.disabled = filtered.length === 0;
-  vocabListEl.innerHTML = "";
+  // Reuse unchanged rows when removing words or switching between filters.
+  const existing = new Map(Array.from(vocabListEl.querySelectorAll(".vocab-item"),
+    li => [li.querySelector("[data-remove-key]").dataset.removeKey, li]));
+  const fragment = document.createDocumentFragment();
 
   if (totalAvailable === 0) {
     const li = document.createElement("li");
     li.textContent = "No highlighted vocabulary found. Click any word in the text to add it.";
-    vocabListEl.appendChild(li);
+    vocabListEl.replaceChildren(li);
     return;
   }
 
   if (filtered.length === 0) {
     const li = document.createElement("li");
     li.textContent = "No words match this filter. Click any word in the text to add it manually.";
-    vocabListEl.appendChild(li);
+    vocabListEl.replaceChildren(li);
     return;
   }
 
   for (const item of filtered) {
+    const row = existing.get(item.key);
+    if (row && row.vocabItem === item) {
+      fragment.append(row);
+      continue;
+    }
     const li = document.createElement("li");
+    li.vocabItem = item;
     li.className = "vocab-item";
     li.innerHTML =
       `<span class="vocab-item-text">` +
@@ -261,8 +259,9 @@ function renderVocabList(vocabItems) {
       `<strong>${escapeHtml(item.word)}</strong>: ${escapeHtml(item.definition)}` +
       `</span>` +
       `<button type="button" class="vocab-remove-btn" data-remove-key="${escapeHtml(item.key)}" title="Remove from Study Vocabulary" aria-label="Remove ${escapeHtml(item.word)}">&times;</button>`;
-    vocabListEl.appendChild(li);
+    fragment.append(li);
   }
+  vocabListEl.replaceChildren(fragment);
 }
 
 function syncPopupStudyBtn() {
@@ -272,56 +271,48 @@ function syncPopupStudyBtn() {
   );
   popupStudyBtnEl.textContent = inList
     ? "✓ In Study List (Remove)"
-    : "+ Add to Study List";
+    : "+ Pin to Study List";
   popupStudyBtnEl.classList.toggle("is-added", inList);
 }
 
-async function runOnnxScores(featureRows) {
-  const cols = featureRows[0].length;
-  const flat = new Float32Array(featureRows.length * cols);
-  for (let r = 0; r < featureRows.length; r++) {
-    flat.set(featureRows[r], r * cols);
-  }
-  const tensor = new ort.Tensor("float32", flat, [featureRows.length, cols]);
-  const outputs = await ortSession.run({ [inputName]: tensor });
-  const data = outputs[ortSession.outputNames[0]].data;
-  return Array.from(data, v => Number(v));
+const READY = "Ready — paste Dutch text or drop a file below.";
+
+function invalidate() {
+  revision++;
+  lookupId++;
+  resultsSectionEl.hidden = true;
+  popupEl.hidden = true;
+  activePopupItem = null;
+  popupAnchor = null;
+  annotatedTextEl.replaceChildren();
+  lastVocabItems = [];
+  lastSentenceTexts = [];
+  removedVocabKeys.clear();
+  customVocabMap.clear();
+  vocabListEl.replaceChildren();
+  exportCsvBtn.disabled = exportAnkiBtn.disabled = true;
+  fileInputEl.value = "";
+  gradeBtn.disabled = !ready;
+  if (ready) statusEl.textContent = READY;
+  return revision;
 }
 
 async function runGrade() {
+  const request = invalidate();
   const text = textInputEl.value.trim();
-  if (!text || !ortSession || !dictionary || !modelMeta) return;
-
+  if (!text) return;
   gradeBtn.disabled = true;
-  popupEl.hidden = true;
-
   try {
-    const sentClauseLists = splitSentences(text);
-    const overallExtraction = extractFeaturesFromSentences(sentClauseLists, dictionary, modelMeta);
-    if (!overallExtraction) {
-      resultsSectionEl.hidden = true;
-      return;
-    }
-
-    const rows = [overallExtraction.features];
-    if (overallExtraction.stats.numWords > LONG_TEXT_WORD_LIMIT) {
-      const chunks = buildChunks(sentClauseLists);
-      if (chunks.length > 1) {
-        for (const chunk of chunks) {
-          const ext = extractFeaturesFromSentences(chunk.sents, dictionary, modelMeta);
-          if (ext) rows.push(ext.features);
-        }
-      }
-    }
-
-    const rawScores = await runOnnxScores(rows);
-    const res = await callWorker("ANALYZE", { text, rawScores });
-
+    await initialized;
+    if (request !== revision) return;
+    statusEl.textContent = "Analyzing text…";
+    const res = await callWorker("ANALYZE", {text});
+    if (request !== revision) return;
     if (res.empty) {
-      resultsSectionEl.hidden = true;
+      statusEl.textContent = "Enter a Dutch sentence to grade.";
       return;
     }
-
+    statusEl.textContent = READY;
     activeVocabFilter = "all";
     levelBadgeEl.textContent = res.predLabel;
     levelBadgeEl.className = `level-badge level-${res.predLabel.toLowerCase()}`;
@@ -337,15 +328,15 @@ async function runGrade() {
 
     renderChunkSummary(res.chunkSummary);
     renderWhyDrivers(res.predLabel, res.whyDrivers);
-    customVocabMap = new Map();
-    removedVocabKeys = new Set();
     lastSentenceTexts = res.sentenceTexts || [];
     annotatedTextEl.innerHTML = res.annotatedHtml;
     lastVocabItems = res.vocabItems;
     applyVocabFilter();
     resultsSectionEl.hidden = false;
+  } catch (error) {
+    if (request === revision) statusEl.textContent = `Could not grade text. ${error.message}`;
   } finally {
-    gradeBtn.disabled = false;
+    if (request === revision) gradeBtn.disabled = !ready;
   }
 }
 
@@ -364,13 +355,24 @@ document.getElementById("vocabFilterBar")?.addEventListener("click", e => {
 
 annotatedTextEl.addEventListener("click", async e => {
   const span = e.target.closest(".word-token");
-  if (!span || !dictionary) return;
+  if (!span || !ready) return;
 
   const word = span.dataset.word || span.textContent.trim();
   if (!word) return;
 
   const sepLemma = span.dataset.sep || null;
-  const info = await callWorker("LOOKUP_WORD", { word, sepLemma });
+  const id = ++lookupId;
+  let info;
+  try {
+    info = await callWorker("LOOKUP_WORD", { word, sepLemma });
+  } catch (error) {
+    if (id === lookupId) statusEl.textContent = `Lookup failed. ${error.message}`;
+    return;
+  }
+  if (id !== lookupId || !span.isConnected) return;
+  popupAnchor = span;
+  annotatedTextEl.querySelector('[tabindex="0"]')?.setAttribute("tabindex", "-1");
+  span.tabIndex = 0;
   popupWordEl.textContent = info.lemma;
   popupMetaEl.textContent = info.tag;
   popupDefEl.textContent = info.meaning;
@@ -382,6 +384,7 @@ annotatedTextEl.addEventListener("click", async e => {
     definition: info.meaning,
     badge: info.badge,
     cssKey: info.cssKey,
+    cefrRank: info.cefrRank,
     sentence: sentIdx >= 0 ? (lastSentenceTexts[sentIdx] || "") : ""
   };
   syncPopupStudyBtn();
@@ -404,10 +407,35 @@ annotatedTextEl.addEventListener("click", async e => {
 
   popupEl.style.top = `${top}px`;
   popupEl.style.left = `${left}px`;
+  if (e.detail === 0) popupCloseEl.focus({preventScroll: true});
 });
 
-popupCloseEl?.addEventListener("click", () => {
+function closePopup(restore = false) {
+  lookupId++;
   popupEl.hidden = true;
+  if (restore) popupAnchor?.focus({preventScroll: true});
+}
+
+popupCloseEl.addEventListener("click", () => closePopup(true));
+document.addEventListener("keydown", e => {
+  if (e.key === "Escape" && !popupEl.hidden) closePopup(true);
+});
+
+annotatedTextEl.addEventListener("keydown", e => {
+  const span = e.target.closest(".word-token");
+  if (!span) return;
+  if (e.key === "Enter" || e.key === " ") {
+    e.preventDefault();
+    span.click();
+  } else if (e.key === "ArrowRight" || e.key === "ArrowLeft") {
+    e.preventDefault();
+    const next = e.key === "ArrowRight" ? span.nextElementSibling : span.previousElementSibling;
+    if (next) {
+      span.tabIndex = -1;
+      next.tabIndex = 0;
+      next.focus();
+    }
+  }
 });
 
 popupStudyBtnEl?.addEventListener("click", () => {
@@ -439,15 +467,15 @@ vocabListEl?.addEventListener("click", e => {
 });
 
 document.addEventListener("click", e => {
-  if (!popupEl.hidden && !popupEl.contains(e.target) && !e.target.closest(".word-token")) {
-    popupEl.hidden = true;
+  if (!popupEl.contains(e.target) && !e.target.closest(".word-token")) {
+    closePopup();
   }
 });
 
 window.addEventListener(
   "scroll",
   () => {
-    if (!popupEl.hidden) popupEl.hidden = true;
+    if (!popupEl.hidden) closePopup();
   },
   { passive: true }
 );
@@ -468,18 +496,14 @@ textInputEl.addEventListener("keydown", e => {
 
 gradeBtn.addEventListener("click", runGrade);
 
+textInputEl.addEventListener("input", invalidate);
 clearBtn.addEventListener("click", () => {
   textInputEl.value = "";
-  resultsSectionEl.hidden = true;
-  popupEl.hidden = true;
+  invalidate();
   renderChunkSummary(null);
-  if (whyListEl) whyListEl.innerHTML = "";
-  activeVocabFilter = "all";
-  lastVocabItems = [];
-  lastSentenceTexts = [];
-  customVocabMap = new Map();
-  removedVocabKeys = new Set();
-  renderVocabList([]);
+  whyListEl.replaceChildren();
+  popupWordEl.textContent = popupMetaEl.textContent = popupDefEl.textContent = "";
+  textInputEl.focus();
 });
 
 exportAnkiBtn.addEventListener("click", () => {
@@ -512,8 +536,15 @@ async function handleUploadedFile(file) {
   if (!file) return;
   const ext = file.name.split(".").pop().toLowerCase();
   if (["txt", "md", "srt"].includes(ext)) {
-    textInputEl.value = await file.text();
-    runGrade();
+    const request = invalidate();
+    try {
+      const content = await file.text();
+      if (request !== revision) return;
+      textInputEl.value = normalizeUpload(content, ext);
+      await runGrade();
+    } catch (error) {
+      if (request === revision) statusEl.textContent = `Could not read file. ${error.message}`;
+    }
   } else {
     statusEl.textContent = `Unsupported file format (.${ext}). Paste text or upload .txt / .md / .srt.`;
   }
@@ -540,42 +571,36 @@ dropZoneEl?.addEventListener("drop", e => {
   if (file) handleUploadedFile(file);
 });
 
-if ("serviceWorker" in navigator) {
-  window.addEventListener("load", () => {
-    navigator.serviceWorker.register("./sw.js", { updateViaCache: "none" }).catch(() => {});
-  });
-}
-
-async function fetchJsonStrict(url) {
-  const res = await fetch(url);
-  if (!res.ok) throw new Error(`HTTP ${res.status} loading ${url}`);
-  return res.json();
-}
-
-(async function bootstrap() {
-  try {
-    initWorker();
-    const [metaResp, dictResp, session] = await Promise.all([
-      fetchJsonStrict(`./model_meta.json?v=${APP_VERSION}`),
-      fetchJsonStrict(`./dictionary.json?v=${APP_VERSION}`),
-      ort.InferenceSession.create(`./leesniveau_model.onnx?v=${APP_VERSION}`, {
-        executionProviders: ["wasm"]
-      })
-    ]);
-
-    modelMeta = metaResp;
-    dictionary = dictResp;
-    ortSession = session;
-    inputName = ortSession.inputNames[0];
-
-    statusEl.textContent = "Almost ready...";
-    await callWorker("INIT", { dictionary, modelMeta });
-    gradeBtn.disabled = false;
-    statusEl.textContent = "Ready — paste Dutch text or drop a file below.";
-    if (versionFooterEl) {
-      versionFooterEl.textContent = ` · App v${APP_VERSION} · Model v${modelMeta.version}`;
-    }
-  } catch (err) {
-    statusEl.textContent = `Could not finish loading: ${err.message}`;
+const offlineStatus = document.getElementById("offlineStatus");
+async function setupOffline() {
+  if (!("serviceWorker" in navigator)) {
+    offlineStatus.textContent = " · Offline mode unavailable";
+    return;
   }
-})();
+  offlineStatus.textContent = " · Preparing offline mode…";
+  const registration = await navigator.serviceWorker.register("./sw.js", {updateViaCache: "none"});
+  const installing = registration.installing;
+  if (installing) installing.addEventListener("statechange", () => {
+    if (installing.state === "redundant" && !registration.active) {
+      offlineStatus.textContent = " · Offline setup failed";
+    }
+  });
+  await navigator.serviceWorker.ready;
+  offlineStatus.textContent = " · Available offline";
+}
+
+setupOffline().catch(() => { offlineStatus.textContent = " · Offline setup failed"; });
+
+async function bootstrap() {
+  initWorker();
+  const version = await callWorker("INIT");
+  ready = true;
+  gradeBtn.disabled = false;
+  statusEl.textContent = READY;
+  versionFooterEl.textContent = ` · App v${APP_VERSION} · Model v${version}`;
+}
+
+const initialized = bootstrap();
+initialized.catch(error => {
+  statusEl.textContent = `Could not finish loading. ${error.message}`;
+});
