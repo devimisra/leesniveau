@@ -80,7 +80,7 @@ The ELG download pins the source revision. The supplementary collector preserves
 ---
 
 <details>
-<summary><strong>How grading works and how the model was evaluated</strong></summary>
+<summary><strong>How grading works, how the model was evaluated and why we use XGBoost</strong></summary>
 
 ### Grading and offline use
 
@@ -115,6 +115,19 @@ The additional 60 A1, 50 C1 and 60 C2 examples were assigned by source and lingu
 Training checks Python and JavaScript features on every passage at float32 precision. Evaluation uses the same section boundaries and score weighting as the browser. The reference corpus contains only 12 C2 examples and one passage longer than 350 words. Treat these estimates cautiously, especially for long documents and advanced levels.
 
 ![OOF SHAP Beeswarm](logs/shap_beeswarm.png)
+
+### Why we use XGBoost
+
+LeesNiveau prioritizes a small offline download and avoiding estimates that miss by two or more CEFR levels. XGBoost can learn how the eleven reading features interact, such as how sentence length and vocabulary difficulty combine. Its regression model produces a continuous score that the app maps to the ordered A1–C2 levels using calibrated cutpoints.
+
+An exploratory comparison repeated the grouped evaluation above with three different fold assignments (seeds 42, 123 and 777). Both models used the same features and 929 reference texts. The percentages below average all three runs, while the published results above use seed 42 alone.
+
+| Model | Exact level | Within one level | ONNX model size |
+| --- | ---: | ---: | ---: |
+| XGBoost (200 trees) | 50.6% | 95.6% | 166 KiB |
+| Extra Trees (120 trees) | 52.6% | 95.2% | 2.40 MiB |
+
+Extra Trees matched the exact level more often. We kept XGBoost because its model file was about 15 times smaller and it performed similarly within one level. An independent set of graded Dutch texts would help establish whether the difference in exact accuracy holds for new material.
 
 ### Project Structure
 ```text
