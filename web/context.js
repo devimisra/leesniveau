@@ -1,6 +1,6 @@
-import {expressions} from "./expressions.js?v=1.10.1";
+import {expressions} from "./expressions.js?v=1.11.0";
 // Display-only hints. Never change the tokens or features used to score a passage.
-import {places, nouns, familyNames, givenNames, nameOnly} from "./context-data.js?v=1.10.1";
+import {places, nouns, familyNames, givenNames, nameOnly} from "./context-data.js?v=1.11.0";
 
 const nounHeads = new Set(nouns);
 const familyNameSet = new Set(familyNames);

@@ -1,8 +1,9 @@
-const CACHE_NAME = "leesniveau-v1.10.1";
+const CACHE_NAME = "leesniveau-v1.11.0";
 const version = CACHE_NAME.split("-v")[1];
 const ASSETS = [
   "./index.html", "./manifest.json", "./icon.svg", "./icon-192.png", "./icon-512.png",
   ...["style.css", "app.js", "features.js", "context.js", "context-data.js",
+      "anki-worker.js", "vendor/anki/sql-wasm.js", "vendor/anki/sql-wasm.wasm", "vendor/anki/fflate.js",
       "quality.js", "language-data.js", "expressions.js", "uploads.js", "worker.js",
       "model_meta.json", "leesniveau_model.onnx", "dictionary.json"]
     .map(file => `./${file}?v=${version}`),

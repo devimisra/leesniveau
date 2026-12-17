@@ -2,6 +2,7 @@
 const { chromium } = require("playwright-core");
 const assert = require("node:assert/strict");
 const http = require("node:http");
+const { execFileSync } = require("node:child_process");
 const fs = require("node:fs/promises");
 const path = require("node:path");
 const root = path.resolve(__dirname, "../web");
@@ -52,6 +53,15 @@ async function main() {
       await page.waitForSelector("#resultsSection:visible");
       assert.match(await page.textContent("#levelBadge"), expected);
     }
+    async function deckRows() {
+      const [deck] = await Promise.all([page.waitForEvent("download"), page.click("#exportDeckBtn")]);
+      assert.equal(deck.suggestedFilename(), "leesniveau_vocab.apkg");
+      const rows = JSON.parse(execFileSync(process.env.PYTHON || "python3",
+        [path.join(__dirname, "check_deck.py"), await deck.path()], {encoding:"utf8"}));
+      assert.equal(Object.keys(rows).length, await page.locator("#vocabList .vocab-item").count());
+      return rows;
+    }
+    assert.ok(await page.isDisabled("#exportDeckBtn"));
     async function checkMeaning(token, index, lemma, definition, tag) {
       await page.getByRole("button", {name:token, exact:true}).nth(index).click();
       await page.waitForSelector("#wordPopup:visible");
@@ -104,8 +114,12 @@ async function main() {
     await grade();
     assert.equal(await page.getAttribute('[data-filter="phrase"].filter-btn', "aria-pressed"), "true");
     assert.equal(await removeCity.count(), 1);
+    const filtered = Object.values(await deckRows());
+    assert.ok(filtered.some(([word, gloss]) => word === "Den Haag" && gloss === "The Hague"));
+    assert.ok(filtered.every(([word, , label]) => word === "Den Haag" || label === "Phrase"));
     await page.click('[data-filter="all"].filter-btn');
     assert.equal(await removeDutch.count(), 0);
+    assert.ok(!Object.values(await deckRows()).some(([word]) => word === "Nederlands"));
     await sample("c1", /^C1$/);
     assert.equal(await removeCity.count(), 0);
     await sample("b2", /^B[12]$/);
@@ -184,11 +198,22 @@ async function main() {
         assert.match(output, /^bank \(2\)\tbank \(financial/m);
       }
     }
+    const mixedDeck = await deckRows();
+    assert.deepEqual(await deckRows(), mixedDeck);
+    const senses = Object.values(mixedDeck).filter(([front]) => front.startsWith("bank ("));
+    assert.deepEqual(senses.map(row => row[0]), ["bank (1)", "bank (2)"]);
+    assert.match(senses[0][1], /sofa/);
+    assert.match(senses[1][1], /financial/);
     await page.selectOption("#learnerLevelSelect", "2");
     assert.doesNotMatch(await page.textContent("#vocabList"), /Tweede Kamer/);
     await page.click('[data-filter="phrase"]');
     assert.equal(await page.locator("#vocabList .vocab-item").count(), 1);
     assert.match(await page.textContent("#vocabList"), /Tweede Kamer/);
+    const single = await deckRows();
+    const [guid] = Object.keys(single);
+    assert.deepEqual(single[guid], mixedDeck[guid]);
+    await page.getByRole("button", {name:"Remove Tweede Kamer", exact:true}).click();
+    assert.ok(await page.isDisabled("#exportDeckBtn"));
     await page.selectOption("#learnerLevelSelect", "0");
     await page.fill("#textInput", "Dr. Jansen leest bijv. de krant. Ik las een boek.");
     await page.click("#gradeBtn");
@@ -223,6 +248,9 @@ async function main() {
     await ready();
     await sample("a2", /^A2$/);
     await checkMeaning("Kijkers", 0, "kijker", /^viewer/);
+    await grade("Ik lees café & thee <b>boek</b> [sound:test.mp3].");
+    const markup = Object.values(await deckRows());
+    assert.ok(markup.some(row => row[3].includes("café & thee <b>boek</b> [sound:test.mp3]")));
     await page.fill("#textInput", "De minister stelde het besluit uit. ".repeat(80));
     await page.click("#gradeBtn");
     await page.waitForSelector("#chunkSummaryBar:visible");
@@ -261,6 +289,9 @@ async function main() {
     const footer = await page.textContent("#versionFooter");
     assert.ok(footer.includes("App v" + next), footer);
     await sample("c1", /^C1$/);
+    const c1Deck = Object.values(await deckRows());
+    assert.ok(c1Deck.some(row => row[2].startsWith("Rare · ")));
+    assert.ok(c1Deck.some(row => row[2] === "Compound"));
     assert.deepEqual(errors, []);
     console.log("Chrome passed online/offline grading, samples, keyboard, contextual lookup, filters, exports, Clear, uploads, sections and offline upgrade.");
   } finally {

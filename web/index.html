@@ -12,7 +12,7 @@
   <link rel="icon" type="image/svg+xml" href="./icon.svg" />
   <link rel="icon" type="image/png" sizes="192x192" href="./icon-192.png" />
   <link rel="apple-touch-icon" sizes="192x192" href="./icon-192.png" />
-  <link rel="stylesheet" href="./style.css?v=1.10.1" />
+  <link rel="stylesheet" href="./style.css?v=1.11.0" />
 </head>
 <body>
   <main class="container">
@@ -158,6 +158,10 @@
         <div class="panel-header">
           <h2>Study Vocabulary (<span id="vocabCount">0</span>)</h2>
           <div class="export-actions">
+            <button id="exportDeckBtn" type="button" class="primary-btn small-btn"
+                    title="Download a ready-to-import Anki deck with example sentences" disabled>
+              Anki deck (.apkg)
+            </button>
             <button
               id="exportAnkiBtn"
               type="button"
@@ -165,7 +169,7 @@
               title="Downloads a 4-column tab-separated file: Word, Meaning, Level, Context Sentence"
               disabled
             >
-              Export Anki (.tsv)
+              Export TSV
             </button>
             <button
               id="exportCsvBtn"
@@ -179,7 +183,8 @@
           </div>
         </div>
 
-        <p class="reader-hint">Regrading the same text keeps your pins and removals. A new passage, Clear or a reload resets them. Exports include visible words, definitions and example sentences.</p>
+        <p id="exportStatus" class="reader-hint" role="status" hidden></p>
+        <p class="reader-hint">Open the .apkg file in Anki to study the visible words with their meanings and example sentences. Regrading the same text keeps pins and removals. A new passage, Clear or a reload resets them.</p>
         <ul id="vocabList" class="vocab-list"></ul>
       </div>
     </section>
@@ -199,6 +204,6 @@
     <button id="popupStudyBtn" type="button" class="popup-study-btn">+ Pin to Study List</button>
   </div>
 
-  <script type="module" src="./app.js?v=1.10.1"></script>
+  <script type="module" src="./app.js?v=1.11.0"></script>
 </body>
 </html>

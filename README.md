@@ -16,7 +16,17 @@
    - **Click any part of a recognized name or phrase**. Both words in *Den Haag* open *The Hague*. In the news sample, click *lopen*, *vertraging* or *op* to see the full expression *vertraging oplopen* (“to experience a delay”). Use **Phrases & abbreviations** or **Show all** for entries such as *Tweede Kamer* and *AVG* that have no CEFR label.
    - Try *Ik heb zin in koffie.* Click *zin* to see *zin hebben in* (“to feel like”). Compare it with *Ik lees een lange zin*, where *zin* means “sentence”.
    - Pin a word to keep it visible across filters or remove it with **×**. Regrading the same text keeps these choices. Grading a different text, choosing **Clear** or reloading the page resets them.
-   - Click **Export Anki (`.tsv`)** or **Export CSV** to save your filtered study words along with their definitions and example sentences from the text.
+   - Choose **Anki deck (.apkg)** for flashcards. For a spreadsheet, use **Export TSV** or **Export CSV**. All three export the visible study list, including pinned words.
+
+### Study in Anki
+
+1. Choose **Anki deck (.apkg)** under **Study Vocabulary**. LeesNiveau creates `leesniveau_vocab.apkg` in your browser. This works offline after setup.
+2. Open the file in Anki, or choose **File → Import** in Anki Desktop. The cards appear in the **LeesNiveau** deck without any field mapping.
+3. Review the Dutch word or phrase on the front. The back shows the English meaning, vocabulary label and original sentence. You can filter by tags such as `A2`, `Rare` or `Compound`.
+
+Re-exporting the same sense and sentence preserves the unique identifier used by [Anki’s package importer](https://docs.ankiweb.net/importing/packaged-decks.html). A different example sentence creates a separate note. If you have edited a card in Anki, review the update options when importing again. The file contains your example sentences, so check them before sharing it.
+
+**Export TSV** keeps four plain-text columns in order (Dutch, English, label and sentence). Anki’s Basic note type only has front and back fields. Use the deck download to keep all four fields automatically.
 
 ## Expression sources and review
 
@@ -39,7 +49,7 @@ Then open [http://localhost:8000](http://localhost:8000) in your browser. Press 
 
 ### Option B: Run Tests or Retrain the Model
 
-Use Python 3.11 and Node.js 20. The browser test uses a locally installed Google Chrome and a temporary localhost server.
+Use Python 3.11 and Node.js 20. The browser test uses a locally installed Google Chrome and a temporary localhost server. It checks downloaded Anki packages using Python’s built-in ZIP and SQLite modules. Set `PYTHON` to your Python executable if `python3` is unavailable.
 
 ```bash
 python3 -m venv .venv
@@ -96,7 +106,7 @@ Passages over 350 words are grouped into sections of roughly 200 words. The work
 
 Vocabulary hints work independently of scoring. Curated phrases, Dutch place names, grammatical patterns and nearby words help choose an English meaning. For example, try *Ik woon in Leiden. Ik zit op de bank. De bank geeft rente op mijn spaargeld.* The study list keeps the two meanings of *bank* with their own example sentences. When you export both senses together, the Anki file labels them *bank (1)* and *bank (2)*. A standalone *den* keeps its tree meaning. These rules cover selected cases and can miss names or choose the wrong meaning, especially with unusual capitalization or little context. Manually pinned vocabulary stays in the study list and exports across filters.
 
-Service Worker (`v1.10.1`) installs the entire release, including the dictionary, model, JavaScript and WASM files. Open the app online and let setup finish before going offline. Close other open tabs of the app to activate a newly installed release. When changing deployed files, bump the app version, cache name and versioned URLs together.
+Service Worker (`v1.11.0`) installs the entire release, including the dictionary, model, JavaScript and WASM files. Open the app online and let setup finish before going offline. Close other open tabs of the app to activate a newly installed release. When changing deployed files, bump the app version, cache name and versioned URLs together.
 
 ### Model 1.7.0 evaluation
 
@@ -135,6 +145,7 @@ Extra Trees matched the exact level more often. We kept XGBoost because its mode
 │   ├── index.html
 │   ├── style.css
 │   ├── app.js            # UI state, keyboard navigation and study exports
+│   ├── anki-worker.js    # Local SQLite collection and Anki package creation
 │   ├── features.js       # Shared Dutch tokenizer, separable-verb & compound engine, 11-feature extractor
 │   ├── context.js        # Phrase matching and context-sensitive vocabulary hints
 │   ├── context-data.js   # Generated place names, surnames and word forms
@@ -163,6 +174,7 @@ LeesNiveau is free and open-source. Feel free to open an Issue for bugs or quirk
 
 - **Source Code (`scripts/`, `tests/`, `web/*.html`, `web/*.css`, `web/*.js`):** Released under the [MIT License](LICENSE). The generated datasets in `context-data.js` and `language-data.js` retain the data licenses below.
 - **Bundled runtime**. The [ONNX Runtime Web 1.19.2 files](web/vendor/) come from the npm package's WASM distribution. See the [Microsoft license](web/vendor/LICENSE.txt) and [third-party notices](web/vendor/ThirdPartyNotices.txt).
+- **Anki export libraries**. The app bundles [sql.js 1.13.0](https://github.com/sql-js/sql.js/tree/v1.13.0) ([license](web/vendor/anki/sql.js-LICENSE.txt)) and [fflate 0.8.2](https://github.com/101arrowz/fflate/tree/v0.8.2) ([license](web/vendor/anki/fflate-LICENSE.txt)). The service worker caches them during setup. Only the Anki export worker loads them into memory.
 - **Compiled Data & Model Artifacts (`web/dictionary.json`, `web/leesniveau_model.onnx`):** Distributed for **non-commercial use only**, subject to the respective licenses of the upstream datasets below. Raw training and lexicon files are not redistributed in this repository.
 
 ### Third-Party Datasets

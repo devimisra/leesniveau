@@ -1,7 +1,7 @@
-import { escapeHtml } from "./features.js?v=1.10.1";
-import { normalizeUpload } from "./uploads.js?v=1.10.1";
+import { escapeHtml } from "./features.js?v=1.11.0";
+import { normalizeUpload } from "./uploads.js?v=1.11.0";
 
-const APP_VERSION = "1.10.1";
+const APP_VERSION = "1.11.0";
 
 const SAMPLE_TEXTS = {
   a2:
@@ -61,6 +61,9 @@ const annotatedTextEl = document.getElementById("annotatedText");
 const vocabListEl = document.getElementById("vocabList");
 const vocabCountEl = document.getElementById("vocabCount");
 const learnerLevelSelectEl = document.getElementById("learnerLevelSelect");
+const exportDeckBtn = document.getElementById("exportDeckBtn");
+const exportStatus = document.getElementById("exportStatus");
+let deckWorker = null;
 const exportAnkiBtn = document.getElementById("exportAnkiBtn");
 const exportCsvBtn = document.getElementById("exportCsvBtn");
 const popupEl = document.getElementById("wordPopup");
@@ -95,7 +98,7 @@ function downloadBlob(content, mimeType, filename) {
   a.href = url;
   a.download = filename;
   a.click();
-  URL.revokeObjectURL(url);
+  setTimeout(() => URL.revokeObjectURL(url), 1000);
 }
 
 function rejectAllPending(err) {
@@ -231,6 +234,8 @@ function renderVocabList(vocabItems) {
       ? String(filtered.length)
       : `${filtered.length} / ${totalAvailable}`;
 
+  exportDeckBtn.disabled = Boolean(deckWorker) || filtered.length === 0;
+  if (!deckWorker) exportStatus.hidden = true;
   exportAnkiBtn.disabled = filtered.length === 0;
   exportCsvBtn.disabled = filtered.length === 0;
   // Reuse unchanged rows when removing words or switching between filters.
@@ -297,7 +302,10 @@ function invalidate() {
   lastSentenceTexts = [];
   lastContextLookups = [];
   vocabListEl.replaceChildren();
-  exportCsvBtn.disabled = exportAnkiBtn.disabled = true;
+  deckWorker?.terminate();
+  deckWorker = null;
+  exportStatus.hidden = true;
+  exportDeckBtn.disabled = exportCsvBtn.disabled = exportAnkiBtn.disabled = true;
   fileInputEl.value = "";
   gradeBtn.disabled = !ready;
   if (ready) statusEl.textContent = READY;
@@ -532,19 +540,60 @@ clearBtn.addEventListener("click", () => {
   textInputEl.focus();
 });
 
-exportAnkiBtn.addEventListener("click", () => {
+function ankiItems() {
   const items = getVisibleVocabItems(lastVocabItems);
-  if (!items.length) return;
-  const cleanTsv = val => String(val ?? "").replace(/[\t\r\n]+/g, " ").trim();
   // Keep the first field distinct when exporting two senses of one word.
   const counts = new Map(), seen = new Map();
   for (const {word} of items) counts.set(word, (counts.get(word) ?? 0) + 1);
-  const lines = items.map(item => {
+  return items.map(item => {
     const n = (seen.get(item.word) ?? 0) + 1;
     seen.set(item.word, n);
     const front = counts.get(item.word) > 1 ? item.word + " (" + n + ")" : item.word;
-    return [front, item.definition, item.badge, item.sentence].map(cleanTsv).join("\t");
+    return {...item, front};
   });
+}
+
+exportDeckBtn.addEventListener("click", () => {
+  const items = ankiItems();
+  if (!items.length || deckWorker) return;
+  exportDeckBtn.disabled = true;
+  exportStatus.hidden = false;
+  exportStatus.textContent = "Creating Anki deck…";
+  function finish(message) {
+    deckWorker?.terminate();
+    deckWorker = null;
+    exportDeckBtn.disabled = exportAnkiBtn.disabled;
+    exportStatus.textContent = message;
+  }
+  function failed(error) {
+    console.error("Anki export failed", error);
+    finish("Could not create the deck. Try again or use Export TSV.");
+  }
+  try {
+    const task = new Worker("./anki-worker.js?v=" + APP_VERSION);
+    deckWorker = task;
+    task.onerror = task.onmessageerror = error => {
+      if (deckWorker === task) failed(error);
+    };
+    task.onmessage = ({data}) => {
+      if (deckWorker !== task) return;
+      if (data.error) return failed(data.error);
+      downloadBlob(data.bytes, "application/octet-stream", "leesniveau_vocab.apkg");
+      finish("Open the .apkg file in Anki to import " + items.length + (items.length === 1 ? " card." : " cards."));
+    };
+    task.postMessage(items);
+  } catch (error) {
+    failed(error);
+  }
+});
+
+exportAnkiBtn.addEventListener("click", () => {
+  const items = ankiItems();
+  if (!items.length) return;
+  const cleanTsv = val => String(val ?? "").replace(/[\t\r\n]+/g, " ").trim();
+  const lines = items.map(item =>
+    [item.front, item.definition, item.badge, item.sentence].map(cleanTsv).join("\t")
+  );
   downloadBlob(lines.join("\n"), "text/tab-separated-values;charset=utf-8", "leesniveau_vocab.tsv");
 });
 
