@@ -135,6 +135,13 @@ async function main() {
     await checkMeaning("zin", 0, "zin hebben in", /to feel like/);
     await checkMeaning("gelijk", 0, "gelijk hebben", /to be right/);
     for (const token of ["loopt", "uit"]) await checkMeaning(token, 0, "uitlopen", /to run late/);
+    await grade("Een kind kan de was doen. Ik moet de was doen.");
+    await checkMeaning("was", 0, "een kind kan de was doen", /anyone can do it/);
+    await checkMeaning("was", 1, "de was doen", /laundry/);
+    const [download] = await Promise.all([page.waitForEvent("download"), page.click("#exportCsvBtn")]);
+    const cards = await fs.readFile(await download.path(), "utf8");
+    assert.match(cards, /een kind kan de was doen.*anyone can do it.*Een kind kan de was doen\./);
+    assert.match(cards, /de was doen.*laundry.*Ik moet de was doen\./);
     await grade("Ik lees vandaag een boek. ".repeat(10));
     assert.equal(await page.isVisible("#gradeNotice"), false);
     assert.equal(await page.isVisible("#cefrScale"), true);

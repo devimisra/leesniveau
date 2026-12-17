@@ -18,6 +18,12 @@
    - Pin a word to keep it visible across filters or remove it with **×**. Regrading the same text keeps these choices. Grading a different text, choosing **Clear** or reloading the page resets them.
    - Click **Export Anki (`.tsv`)** or **Export CSV** to save your filtered study words along with their definitions and example sentences from the text.
 
+## Expression sources and review
+
+The original 361 fixed expressions and English translations were AI-generated. An AI-assisted review checked the meanings against dictionaries, bilingual examples and usage guides. The [expression reference table](docs/expressions.md) records each gloss, its evidence and any limitations. It includes the additional idiom *een kind kan de was doen* (“it’s so easy anyone can do it”). The rail sense of *van spoor veranderen* has indirect support. The list still needs independent human review.
+
+When changing a fixed expression, check the intended sense in context, update both `web/expressions.js` and its reference row, then run `npm test`. The tests check lookup behavior and whether the reference table matches the app. A passing test cannot establish translation accuracy.
+
 ## Run Locally
 
 ### Option A: Just Run the Web App (No Installs Needed)
@@ -63,7 +69,7 @@ These commands use the shipped dictionary. To rebuild it, place the Dutch Wiktio
 
 Run `npm test` to check the published dictionary and contrasting examples. The tests flag unresolved “synonym of” entries at all curriculum levels and check whether A1–A2 place and surname definitions can become automatic study cards. Add a sentence with the intended meaning and a contrasting use to `tests/vocabulary.mjs` when fixing an ambiguity.
 
-Fixed expressions live in `web/expressions.js`. The tests exercise each entry and check contrasting uses in `tests/expressions.mjs`. For split verbs or meanings that depend on nearby words, update `web/context.js`. The grading thresholds for length and dictionary coverage have boundary tests in `tests/quality.mjs`.
+For split verbs or meanings that depend on nearby words, update `web/context.js`. The grading thresholds for length and dictionary coverage have boundary tests in `tests/quality.mjs`.
 
 To refresh the bundled language cues, run `python scripts/build_language_hints.py` with the training dependencies installed. It filters the 2,500 most frequent words per language for distinctive forms and writes `web/language-data.js`.
 
@@ -90,7 +96,7 @@ Passages over 350 words are grouped into sections of roughly 200 words. The work
 
 Vocabulary hints work independently of scoring. Curated phrases, Dutch place names, grammatical patterns and nearby words help choose an English meaning. For example, try *Ik woon in Leiden. Ik zit op de bank. De bank geeft rente op mijn spaargeld.* The study list keeps the two meanings of *bank* with their own example sentences. When you export both senses together, the Anki file labels them *bank (1)* and *bank (2)*. A standalone *den* keeps its tree meaning. These rules cover selected cases and can miss names or choose the wrong meaning, especially with unusual capitalization or little context. Manually pinned vocabulary stays in the study list and exports across filters.
 
-Service Worker (`v1.10.0`) installs the entire release, including the dictionary, model, JavaScript and WASM files. Open the app online and let setup finish before going offline. Close other open tabs of the app to activate a newly installed release. When changing deployed files, bump the app version, cache name and versioned URLs together.
+Service Worker (`v1.10.1`) installs the entire release, including the dictionary, model, JavaScript and WASM files. Open the app online and let setup finish before going offline. Close other open tabs of the app to activate a newly installed release. When changing deployed files, bump the app version, cache name and versioned URLs together.
 
 ### Model 1.7.0 evaluation
 

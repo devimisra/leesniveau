@@ -1,6 +1,6 @@
-import {assessPassage} from "./quality.js?v=1.10.0";
-import {formLemmas} from "./context-data.js?v=1.10.0";
-import {contextualLookups} from "./context.js?v=1.10.0";
+import {assessPassage} from "./quality.js?v=1.10.1";
+import {formLemmas} from "./context-data.js?v=1.10.1";
+import {contextualLookups} from "./context.js?v=1.10.1";
 import {
   preparePassage,
   classifyResolvedEntry,
@@ -10,7 +10,7 @@ import {
   getBorderlineNote,
   scoreToBarPercent,
   escapeHtml
-} from "./features.js?v=1.10.0";
+} from "./features.js?v=1.10.1";
 
 const formBases = new Map(formLemmas);
 let dictionary = null;

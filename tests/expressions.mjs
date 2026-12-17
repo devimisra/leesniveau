@@ -7,8 +7,23 @@ const read = file => JSON.parse(fs.readFileSync(new URL("../web/" + file, import
 const dict = read("dictionary.json"), meta = read("model_meta.json");
 const grade = text => analyze(text, dict, meta, () => assert.fail("Short sample reached the model"));
 
+// Enforce traceability offline. A matching row does not establish accuracy.
+const review = fs.readFileSync(new URL("../docs/expressions.md", import.meta.url), "utf8");
+const sources = new Set();
+for (const row of review.split("\n").filter(line => line.startsWith("| ")).slice(2)) {
+  const fields = row.split("|").slice(1, -1).map(field => field.trim());
+  assert.equal(fields.length, 5, row);
+  const [phrase, gloss, evidence, reference, notes] = fields;
+  assert.ok(!sources.has(phrase), "Duplicate reference for " + phrase);
+  assert.equal(gloss, expressions[phrase], "Review the gloss for " + phrase);
+  assert.match(evidence, /^(Dictionary|Example|Guide|Indirect)$/, phrase);
+  assert.match(reference, /\[[^\]]+\]\((?:https:\/\/[^\s)]+|#corpus-editions)\)/, phrase);
+  if (evidence === "Indirect") assert.ok(notes, "Explain the evidence gap for " + phrase);
+  sources.add(phrase);
+}
+assert.deepEqual(sources, new Set(Object.keys(expressions)));
+
 // Exercise every component, including case, spacing, lookup and export data.
-assert.ok(Object.keys(expressions).length >= 350);
 for (const [phrase, definition] of Object.entries(expressions)) {
   const sentence = phrase.toUpperCase().replaceAll(" ", "\u00a0") + ".";
   const result = await grade(sentence);
@@ -22,6 +37,12 @@ for (const [phrase, definition] of Object.entries(expressions)) {
 
 // Independent examples check meanings in context, inflection and split phrases.
 for (const [text, lemma, expected] of [
+  ["Een kind kan de was doen!", "een kind kan de was doen", /anyone can do it/],
+  ["Ik moet de was doen.", "de was doen", /laundry/],
+  ["Hij bleef er nog vele jaren wonen.", "nog vele jaren", /^many more years/],
+  ["Dat valt mee.", "dat valt mee", /better than expected/],
+  ["Dat valt tegen.", "dat valt tegen", /worse than expected/],
+  ["Ik zie het niet zitten.", "ik zie het niet zitten", /don't think it'll work/],
   ["Het regent vandaag.", "regenen", /to rain/],
   ["Regent het nog?", "regenen", /to rain/],
   ["Omdat het nu al regent.", "regenen", /to rain/],
