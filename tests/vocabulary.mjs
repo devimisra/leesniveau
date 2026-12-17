@@ -29,6 +29,15 @@ for (const [word, [gloss, , level]] of Object.entries(dict)) {
 }
 
 for (const [sentence, word, expected] of [
+  ["Er werd uitgegaan van groei.", "uitgaan van", /^to assume/],
+  ["Wij gaan uit van groei.", "uitgaan van", /^to assume/],
+  ["Ik ga ervan uit dat hij komt.", "uitgaan van", /^to assume/],
+  ["We mogen ervan uitgaan dat het lukt.", "uitgaan van", /^to assume/],
+  ["Zij werken onder streng toezicht.", "streng", /^strict$/],
+  ["Ik koop een streng wol.", "streng", /^skein$/],
+  ["De welvaart neemt toe.", "welvaart", /^prosperity, welfare$/],
+  ["De overname gaat door.", "overname", /^takeover$/],
+  ["Er zijn veel buitenlandse overnames.", "overname", /^takeover$/],
   ["Mijn ouders houden van dieren.", "ouders", /^parents$/],
   ["Mijn ouders houden van dieren.", "dieren", /^animals$/],
   ["Dieren leven in het bos.", "dieren", /^animals$/],
@@ -52,6 +61,15 @@ for (const [sentence, word, expected] of [
   assert.match(item?.definition ?? "", expected, sentence);
   assert.equal(item.sentence, sentence);
 }
+
+for (const text of ["We willen uitgaan vanavond.", "Ik ga uit, vanavond nog.",
+                    "Het initiatief gaat uit van de buurt.", "Ik ga van huis."]) {
+  const passage = await grade(text);
+  assert.ok(!passage.contextLookups.some(i => i.lemma === "uitgaan van"), text);
+}
+const contrast = await grade("Wij willen uitgaan. Wij gaan uit van goed weer.");
+assert.match(contrast.vocabItems.find(i => i.word === "uitgaan").definition, /to go out/);
+assert.match(contrast.vocabItems.find(i => i.word === "uitgaan van").definition, /to assume/);
 
 for (const [text, name, tag, meaning] of [
   ["In Dieren wonen veel dieren.", "Dieren", "Place name", "animals"],

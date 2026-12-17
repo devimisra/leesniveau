@@ -1,5 +1,5 @@
-import {languageHints} from "./language-data.js?v=1.11.0";
-import {resolveEntry} from "./features.js?v=1.11.0";
+import {languageHints} from "./language-data.js?v=1.11.1";
+import {resolveEntry} from "./features.js?v=1.11.1";
 
 const cues = Object.entries(languageHints).map(([lang, words]) => [lang, new Set(words)]);
 

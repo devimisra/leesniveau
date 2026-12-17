@@ -289,7 +289,24 @@ async function main() {
     const footer = await page.textContent("#versionFooter");
     assert.ok(footer.includes("App v" + next), footer);
     await sample("c1", /^C1$/);
+    await checkMeaning("uitgegaan", 0, "uitgaan van", /^to assume/);
+    await checkMeaning("van", 2, "uitgaan van", /^to assume/);
+    await checkMeaning("streng", 0, "streng", /^strict$/);
+    await checkMeaning("welvaart", 0, "welvaart", /^prosperity, welfare$/);
+    await checkMeaning("overnames", 0, "overname", /^takeover$/);
     const c1Deck = Object.values(await deckRows());
+    const glosses = new Map(c1Deck.map(([word, definition]) => [word, definition]));
+    assert.match(glosses.get("uitgaan van"), /^to assume/);
+    assert.ok(!glosses.has("uitgaan"));
+    assert.equal(glosses.get("streng"), "strict");
+    assert.equal(glosses.get("welvaart"), "prosperity, welfare");
+    assert.equal(glosses.get("overname"), "takeover");
+    for (const selector of ["#exportCsvBtn", "#exportAnkiBtn"]) {
+      const [file] = await Promise.all([page.waitForEvent("download"), page.click(selector)]);
+      const output = await fs.readFile(await file.path(), "utf8");
+      assert.match(output, /uitgaan van.*to assume.*uitgegaan van/);
+      assert.doesNotMatch(output, /dependent-clause|twined object|to go out/);
+    }
     assert.ok(c1Deck.some(row => row[2].startsWith("Rare · ")));
     assert.ok(c1Deck.some(row => row[2] === "Compound"));
     assert.deepEqual(errors, []);

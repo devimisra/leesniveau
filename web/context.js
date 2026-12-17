@@ -1,6 +1,6 @@
-import {expressions} from "./expressions.js?v=1.11.0";
+import {expressions} from "./expressions.js?v=1.11.1";
 // Display-only hints. Never change the tokens or features used to score a passage.
-import {places, nouns, familyNames, givenNames, nameOnly} from "./context-data.js?v=1.11.0";
+import {places, nouns, familyNames, givenNames, nameOnly} from "./context-data.js?v=1.11.1";
 
 const nounHeads = new Set(nouns);
 const familyNameSet = new Set(familyNames);
@@ -111,6 +111,7 @@ function sense(lemma, meaning, tag) {
 // Keep intervening words clickable and stop at punctuation or a new clause.
 const delay = {lemma: "vertraging oplopen", meaning: "to experience a delay, to be delayed", tag: "Phrase"};
 const worry = {lemma: "zich zorgen maken", meaning: "to worry, to be concerned", tag: "Phrase"};
+const assume = {lemma: "uitgaan van", meaning: "to assume, to take as a starting point", tag: "Phrase"};
 const advocate = {lemma: "pleiten voor", meaning: "to advocate for, to call for", tag: "Phrase"};
 
 const love = {lemma: "houden van", meaning: "to love, to be fond of", tag: "Phrase"};
@@ -177,7 +178,18 @@ function markExpressions(lower, joined, matches) {
   }
   for (let i = 0; i < lower.length; i++) {
     const next = joined[i + 1] ? lower[i + 1] : "";
-    if (/^vertraging(en)?$/.test(lower[i])) {
+    // Keep uitgaan on its own for going out. Only join adjacent forms
+    // with van or ervan, and avoid treating an initiative's source as an assumption.
+    const prev = joined[i] ? lower[i - 1] : "";
+    if (/^uit(gaan|gaat|ga|ging|gingen|gegaan|gaande)$/.test(lower[i])) {
+      if (next === "van") matches[i] = matches[i + 1] = assume;
+      else if (prev === "ervan") matches[i - 1] = matches[i] = assume;
+    } else if (/^(ga|gaat|gaan|ging|gingen)$/.test(lower[i]) && joined[i + 2] &&
+               !/^(initiatief|oproep|verzoek|dreiging|gevaar)$/.test(prev) &&
+               ((next === "uit" && lower[i + 2] === "van") ||
+                (next === "ervan" && lower[i + 2] === "uit"))) {
+      matches[i] = matches[i + 1] = matches[i + 2] = assume;
+    } else if (/^vertraging(en)?$/.test(lower[i])) {
       if (/^(oploop|oploopt|oplopen|opliep|opliepen|opgelopen)$/.test(next)) {
         matches[i] = matches[i + 1] = delay;
       } else if (next === "op") {
@@ -225,6 +237,15 @@ function wordSense(text, words, i, lower, joined) {
     return {lemma: raw, meaning: raw + " (place name)", tag: "Place name"};
   }
   if (words[i].sep) return null;
+  if (word === "streng" && next === "toezicht") return sense("streng", "strict", "Adjective");
+  if (word === "streng" && /^(wol|breiwol|garen)$/.test(next)) return sense("streng", "skein", "Noun");
+  // These noun entries also contain unrelated verb inflections in the dictionary.
+  if (word === "welvaart" && /^(de|onze|hun|voor|van|meer|economische|groeiende)$/.test(prev)) {
+    return sense("welvaart", "prosperity, welfare", "Noun");
+  }
+  if (word === "overnames" || (word === "overname" && /^(de|een|die|deze|buitenlandse|vijandige)$/.test(prev))) {
+    return sense("overname", "takeover", "Noun");
+  }
   if (/^huurwoning(en)?$/.test(word)) return sense("huurwoning", "rental property, rented home", "Noun");
   // The dictionary merges the verb with the plural of a noun meaning "stye".
   // Keep the separate verb opstijgen and the noun steeg (alley) intact.

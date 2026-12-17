@@ -28,7 +28,24 @@ Re-exporting the same sense and sentence preserves the unique identifier used by
 
 **Export TSV** keeps four plain-text columns in order (Dutch, English, label and sentence). Anki’s Basic note type only has front and back fields. Use the deck download to keep all four fields automatically.
 
-## Expression sources and review
+## How vocabulary meanings are selected
+
+The reading model estimates the level of the passage. Separate [vocabulary rules](web/context.js) use word order, nearby words and capitalization to select meanings. The popup, study list and exports use the same interpretation. Ambiguous words can still show several meanings, especially when there is little context.
+
+### C1 sample corrections in v1.11.1
+
+Try **C1 (Beleid / Opinie)** with **Show all**. These changes affect vocabulary lookups and new exports. The dictionary used for scoring, the trained model and the C1 grade are unchanged.
+
+| In the sample | What learners see | Reference |
+| --- | --- | --- |
+| *werd uitgegaan van* | Click *uitgegaan* or *van* for *uitgaan van* (“to assume”). The entry appears under **Phrases & abbreviations**. *Wij willen uitgaan* keeps the separate “go out” meaning. | [Wiktionary](https://en.wiktionary.org/wiki/uitgaan_van#Dutch) · [TaalTaal on *ervan uitgaan*](https://www.taaltaal.nl/knowledge/dutch/ervan-uitgaan-or-ervanuit-gaan) |
+| *streng toezicht* | *Streng* means “strict” here. *Toezicht* keeps its own entry for “supervision, oversight”. In *een streng wol*, *streng* means “skein”. | [Mijnwoordenboek](https://www.mijnwoordenboek.nl/vertaal/EN/NL/strict) · [Van Dale via Academic](https://translate.academic.ru/skein/nl/en/) |
+| *voor welvaart* | *Welvaart* shows “prosperity, welfare” without the verb conjugation. | [Wiktionary](https://en.wiktionary.org/wiki/welvaart#Dutch) |
+| *buitenlandse overnames* | The study card shows the singular noun *overname* (“takeover”) without the verb conjugation. | [WikiWoordenboek](https://nl.wiktionary.org/wiki/overname) |
+
+These checks cover selected constructions. The [vocabulary tests](tests/vocabulary.mjs) compare contrasting uses, and the [browser tests](tests/browser.cjs) check the sample in popups and Anki, TSV and CSV downloads. Previously downloaded files stay unchanged. A corrected sense can create a new Anki note when you import again.
+
+### Fixed expression sources and review
 
 The original 361 fixed expressions and English translations were AI-generated. An AI-assisted review checked the meanings against dictionaries, bilingual examples and usage guides. The [expression reference table](docs/expressions.md) records each gloss, its evidence and any limitations. It includes the additional idiom *een kind kan de was doen* (“it’s so easy anyone can do it”). The rail sense of *van spoor veranderen* has indirect support. The list still needs independent human review.
 
@@ -104,9 +121,9 @@ Before scoring, the app checks the passage locally.
 
 Passages over 350 words are grouped into sections of roughly 200 words. The worker grades the sections in one batch, averages raw scores by word count and applies the CEFR cutpoints. The explanation compares whole-passage statistics with profiles from ELG reference texts.
 
-Vocabulary hints work independently of scoring. Curated phrases, Dutch place names, grammatical patterns and nearby words help choose an English meaning. For example, try *Ik woon in Leiden. Ik zit op de bank. De bank geeft rente op mijn spaargeld.* The study list keeps the two meanings of *bank* with their own example sentences. When you export both senses together, the Anki file labels them *bank (1)* and *bank (2)*. A standalone *den* keeps its tree meaning. These rules cover selected cases and can miss names or choose the wrong meaning, especially with unusual capitalization or little context. Manually pinned vocabulary stays in the study list and exports across filters.
+Try *Ik zit op de bank. De bank geeft rente op mijn spaargeld.* The study list keeps each meaning of *bank* with its own sentence. The Anki deck and TSV export label them *bank (1)* and *bank (2)*. See [how vocabulary meanings are selected](#how-vocabulary-meanings-are-selected) for examples and limitations.
 
-Service Worker (`v1.11.0`) installs the entire release, including the dictionary, model, JavaScript and WASM files. Open the app online and let setup finish before going offline. Close other open tabs of the app to activate a newly installed release. When changing deployed files, bump the app version, cache name and versioned URLs together.
+Service Worker (`v1.11.1`) installs the entire release, including the dictionary, model, JavaScript and WASM files. Open the app online and let setup finish before going offline. Close other open tabs of the app to activate a newly installed release. When changing deployed files, bump the app version, cache name and versioned URLs together.
 
 ### Model 1.7.0 evaluation
 
