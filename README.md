@@ -1,4 +1,4 @@
-# LeesNiveau — Dutch Reading-Level Checker & Vocabulary Helper
+# LeesNiveau | Dutch Reading-Level Checker & Vocabulary Helper
 
 **[Open the Live App](https://devimisra.github.io/leesniveau/)** · Free, private, and available offline after setup
 
@@ -8,7 +8,7 @@
 **LeesNiveau** estimates the CEFR reading level (**A1–C2**) of Dutch passages and highlights vocabulary worth studying for your level. Aim for **50 words or more**. You can look up words and study short phrases even when the app can’t give a reading estimate.
 
 ## How to Use
-1. **Paste Dutch text** (an article, email, book excerpt, or homework) or drag & drop a `.txt`, `.md`, or `.srt` subtitle file—or click one of the built-in samples.
+1. **Paste Dutch text** (an article, email, book excerpt, or homework), drag and drop a `.txt`, `.md`, or `.srt` file, or click one of the built-in samples.
 2. **Choose your current Dutch level** (`A1`–`B2`) to focus highlights on words slightly above your level, or filter by a specific CEFR band.
 3. **Read and study**
    - **Click a word** for its English meaning and, when available, its Dutch base form and frequency. Try *stelde … uit* → *uitstellen* or *industriestrategie* → *industrie + strategie*.
@@ -54,7 +54,7 @@ When changing a fixed expression, check the intended sense in context, update bo
 ## Run Locally
 
 ### Option A: Just Run the Web App (No Installs Needed)
-The web app runs 100% in the browser—no packages or virtual environment required:
+The web app runs entirely in your browser. You don’t need to install packages or set up a virtual environment.
 
 ```bash
 git clone https://github.com/devimisra/leesniveau.git
