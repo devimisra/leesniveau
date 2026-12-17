@@ -1,5 +1,6 @@
+import {expressions} from "./expressions.js?v=1.10.0";
 // Display-only hints. Never change the tokens or features used to score a passage.
-import {places, nouns, familyNames, givenNames, nameOnly} from "./context-data.js?v=1.9.0";
+import {places, nouns, familyNames, givenNames, nameOnly} from "./context-data.js?v=1.10.0";
 
 const nounHeads = new Set(nouns);
 const familyNameSet = new Set(familyNames);
@@ -17,6 +18,10 @@ const phrases = new Map();
 function register(lemma, meaning, tag = "Phrase", ignoreCase = false) {
   const key = lemma.toLowerCase();
   phrases.set(key, {lemma, meaning, tag, ignoreCase});
+}
+
+for (const [phrase, meaning] of Object.entries(expressions)) {
+  register(phrase, meaning, "Phrase", true);
 }
 
 for (const name of places) {
@@ -107,6 +112,60 @@ function sense(lemma, meaning, tag) {
 const delay = {lemma: "vertraging oplopen", meaning: "to experience a delay, to be delayed", tag: "Phrase"};
 const worry = {lemma: "zich zorgen maken", meaning: "to worry, to be concerned", tag: "Phrase"};
 const advocate = {lemma: "pleiten voor", meaning: "to advocate for, to call for", tag: "Phrase"};
+
+const love = {lemma: "houden van", meaning: "to love, to be fond of", tag: "Phrase"};
+const fancy = {lemma: "zin hebben in", meaning: "to feel like, to be in the mood for", tag: "Phrase"};
+const right = {lemma: "gelijk hebben", meaning: "to be right, to be correct", tag: "Phrase"};
+const lookForward = {lemma: "uitkijken naar", meaning: "to look forward to", tag: "Phrase"};
+const have = /^(heb|hebt|heeft|hebben|had|hadden)$/;
+const schedule = /^(project|projecten|vergadering|vergaderingen|bijeenkomst|afspraak|afspraken|gesprek|gesprekken|les|lessen|concert|programma|planning|schema|wedstrijden|wedstrijd|werkzaamheden|trein|operatie|evenement|debat|zitting|presentatie|repetitie|cursus|overleg)$/;
+const late = sense("uitlopen", "to run late, to overrun the scheduled time", "Verb");
+
+function markEveryday(lower, joined, matches) {
+  // Permit selected intervening words without swallowing their own lookups.
+  function after(i, skip) {
+    let j = i + 1;
+    while (joined[j] && j - i <= 5 && skip.test(lower[j])) j++;
+    return joined[j] ? j : -1;
+  }
+  for (let i = 0; i < lower.length; i++) {
+    if (matches[i]) continue;
+    const word = lower[i], next = joined[i + 1] ? lower[i + 1] : "";
+    if (/^(hou|houd|houdt|houden|hield|hielden|gehouden)$/.test(word)) {
+      const j = after(i, /^(ik|je|jij|u|hij|ze|zij|we|wij|jullie|niet|ook|erg|heel|veel|echt|zo|meest|enorm|nog|steeds)$/);
+      if (lower[j] === "van") matches[i] = matches[j] = love;
+    } else if (have.test(word)) {
+      const j = after(i, /^(ik|je|jij|u|hij|ze|zij|we|wij|jullie|veel|zo|wel|geen|nog|ook|altijd|helemaal|echt|weer|vaak|inderdaad|nu|al|weinig|erg|vandaag|toch|misschien|zeker|soms|enorm)$/);
+      if (lower[j] === "zin" && joined[j + 1] && lower[j + 1] === "in") {
+        matches[i] = matches[j] = matches[j + 1] = fancy;
+      }
+      if (lower[j] === "gelijk" && (!joined[j + 1] || /^(dat|met|over|maar|en|toen|want|omdat|in|gehad)$/.test(lower[j + 1]))) {
+        matches[i] = matches[j] = right;
+      }
+    } else if (word === "zin" && have.test(next) && joined[i + 2] && lower[i + 2] === "in") {
+      matches[i] = matches[i + 1] = matches[i + 2] = fancy;
+    } else if (word === "gelijk" && have.test(next)) {
+      matches[i] = matches[i + 1] = right;
+    } else if (/^(kijk|kijkt|kijken|keek|keken)$/.test(word)) {
+      const j = after(i, /^(ik|je|jij|u|hij|ze|zij|we|wij|jullie|erg|echt|al|nu|ook|enorm)$/);
+      if (lower[j] === "uit" && joined[j + 1] && lower[j + 1] === "naar") {
+        matches[i] = matches[j] = matches[j + 1] = lookForward;
+      }
+    } else if (/^(loop|loopt|lopen|liep|liepen|uitlopen|uitloopt|uitliep|uitliepen|uitgelopen)$/.test(word)) {
+      const j = word.startsWith("uit") ? i : after(i, /^(iets|wel|heel|erg|weer|vaak|wat|een|beetje|kwartier|half|uur|minuten|flink|verder|soms|steeds|meestal|altijd|toch|helaas)$/);
+      if (j !== i && lower[j] !== "uit") continue;
+      if (joined[j + 1] && (lower[j + 1] === "op" ||
+          (lower[j + 1] === "de" && joined[j + 2] && lower[j + 2] === "hand"))) continue;
+      for (let k = i - 1; k >= 0 && i - k <= 6 && joined[k + 1]; k--) {
+        if (/^(en|maar|dat|omdat|terwijl|want)$/.test(lower[k])) break;
+        if (schedule.test(lower[k])) {
+          matches[i] = matches[j] = late;
+          break;
+        }
+      }
+    }
+  }
+}
 
 function markExpressions(lower, joined, matches) {
   function earlier(i, pattern, limit) {
@@ -202,6 +261,22 @@ function wordSense(text, words, i, lower, joined) {
     }
     return false;
   }
+  if (word === "zin" && /^(een|de|deze|die|lange|korte|eerste|laatste)$/.test(prev) &&
+      nearby(/^(lees|leest|las|lezen|schrijf|schrijft|schreef|schrijven|vertalen|vertaal|alinea|boek|tekst|woorden)$/, 5)) {
+    return sense("zin", "sentence", "Noun");
+  }
+  if (word === "regent") {
+    let j = i;
+    while (joined[j] && /^(nu|al|nog|steeds|weer|vaak|vandaag|hier|hard|zo|niet)$/.test(lower[j - 1])) j--;
+    if ((joined[j] && lower[j - 1] === "het") ||
+        (next === "het" && !/^(de|een|zijn|onze|koninklijke)$/.test(prev))) {
+      return sense("regenen", "to rain, to be raining", "Verb");
+    }
+  }
+  if (word === "gezet" && nearby(have, 10)) {
+    if (nearby(/^(koffie|thee)$/, 2)) return sense("zetten", "to make or brew coffee or tea", "Verb");
+    return sense("zetten", "to put, to place, to set down", "Verb");
+  }
   if (/^bank(en)?$/.test(word)) {
     const preposition = joined[i - 1] && /^(de|een|mijn|onze|die)$/.test(prev) ? lower[i - 2] : "";
     const seat = nearby(/^(zit|zitten|zat|zaten|lig|ligt|liggen|plof|slaap|slaapt|zachte|bankstel|park|woonkamer|kussens?)$/, 4);
@@ -259,12 +334,13 @@ export function contextualLookups(text, words) {
     /^\s+$/.test(text.slice(words[i-1].offset + words[i-1].raw.length, w.offset)));
   const matches = new Array(words.length);
   markExpressions(lower, joined, matches);
+  markEveryday(lower, joined, matches);
   for (let i = 0; i < words.length; i++) {
     if (matches[i]) continue;
     let match, end = i;
     if (starts.has(lower[i])) {
       let name = words[i].raw;
-      for (let j = i + 1; joined[j] && j < i + maxWords; j++) {
+      for (let j = i + 1; joined[j] && !matches[j] && j < i + maxWords; j++) {
         name += " " + words[j].raw;
         const entry = phrases.get(name.toLowerCase());
         if (entry && (entry.ignoreCase || entry.lemma === name || name.toUpperCase() === name)) {

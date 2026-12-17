@@ -2,18 +2,20 @@
 
 **[Open the Live App](https://devimisra.github.io/leesniveau/)** · Free, private, and available offline after setup
 
-![LeesNiveau grades a 49-word Dutch news sample at B2 and shows the reading statistics](assets/screenshot1.png)
+![LeesNiveau estimates B2 for a 49-word news sample and shows a short-text warning and dictionary coverage](assets/screenshot1.png)
 ![Color-coded vocabulary and study list with the place name Den Haag translated as The Hague](assets/screenshot2.png)
 
-**LeesNiveau** estimates the CEFR reading level (**A1–C2**) of any Dutch text and highlights the vocabulary worth studying for your level.
+**LeesNiveau** estimates the CEFR reading level (**A1–C2**) of Dutch passages and highlights vocabulary worth studying for your level. Aim for **50 words or more**. You can look up words and study short phrases even when the app can’t give a reading estimate.
 
 ## How to Use
 1. **Paste Dutch text** (an article, email, book excerpt, or homework) or drag & drop a `.txt`, `.md`, or `.srt` subtitle file—or click one of the built-in samples.
 2. **Choose your current Dutch level** (`A1`–`B2`) to focus highlights on words slightly above your level, or filter by a specific CEFR band.
-3. **Read and study:**
+3. **Read and study**
    - **Click a word** for its English meaning and, when available, its Dutch base form and frequency. Try *stelde … uit* → *uitstellen* or *industriestrategie* → *industrie + strategie*.
    - Try *In Dieren wonen veel dieren.* Click *Dieren* for the town and *dieren* for “animals.” The popup also shows the base form *dier*. Recognized names stay out of automatic vocabulary lists unless you pin them.
    - **Click any part of a recognized name or phrase**. Both words in *Den Haag* open *The Hague*. In the news sample, click *lopen*, *vertraging* or *op* to see the full expression *vertraging oplopen* (“to experience a delay”). Use **Phrases & abbreviations** or **Show all** for entries such as *Tweede Kamer* and *AVG* that have no CEFR label.
+   - Try *Ik heb zin in koffie.* Click *zin* to see *zin hebben in* (“to feel like”). Compare it with *Ik lees een lange zin*, where *zin* means “sentence”.
+   - Pin a word to keep it visible across filters or remove it with **×**. Regrading the same text keeps these choices. Grading a different text, choosing **Clear** or reloading the page resets them.
    - Click **Export Anki (`.tsv`)** or **Export CSV** to save your filtered study words along with their definitions and example sentences from the text.
 
 ## Run Locally
@@ -61,6 +63,10 @@ These commands use the shipped dictionary. To rebuild it, place the Dutch Wiktio
 
 Run `npm test` to check the published dictionary and contrasting examples. The tests flag unresolved “synonym of” entries at all curriculum levels and check whether A1–A2 place and surname definitions can become automatic study cards. Add a sentence with the intended meaning and a contrasting use to `tests/vocabulary.mjs` when fixing an ambiguity.
 
+Fixed expressions live in `web/expressions.js`. The tests exercise each entry and check contrasting uses in `tests/expressions.mjs`. For split verbs or meanings that depend on nearby words, update `web/context.js`. The grading thresholds for length and dictionary coverage have boundary tests in `tests/quality.mjs`.
+
+To refresh the bundled language cues, run `python scripts/build_language_hints.py` with the training dependencies installed. It filters the 2,500 most frequent words per language for distinctive forms and writes `web/language-data.js`.
+
 For a context-only refresh, run `python scripts/build_context.py` against the same dump. Changing the compiled dictionary also changes the training fingerprint, so rerun training before regenerating model diagnostics.
 
 The ELG download pins the source revision. The supplementary collector preserves previously collected passages and fills missing quotas from remote shards. Those shards can change. Keep the local data snapshot to reproduce a particular training run. Training writes the selected configuration and corpus/dictionary fingerprint to `web/model_meta.json`. Diagnostics reuse `model/validation.npz` from that run and reject mismatched data.
@@ -74,11 +80,17 @@ The ELG download pins the source revision. The supplementary collector preserves
 
 The Web Worker loads the dictionary and the bundled ONNX Runtime Web 1.19.2 WASM backend. It keeps sentence offsets for highlighting and study examples, resolves separable verbs once and extracts eleven features. The displayed count includes conjunctions and individual words of separable verbs. The model treats conjunctions as clause boundaries and combines recognized verb pairs, so its token count can differ.
 
+Before scoring, the app checks the passage locally.
+
+- **Dictionary coverage** counts words with a direct dictionary match, including inflected forms and repeats. Guessed compounds and contextual interpretations do not increase the count. Names and specialist terms can lower coverage.
+- **No reading estimate** appears below 20 words, below 40% coverage or when the text appears mainly non-Dutch. The language check compares common Dutch words with cues from English, German, French, Spanish, Italian and Portuguese. It also checks for predominantly non-Latin writing. Short, mixed or unfamiliar texts can fool it.
+- **Use caution** with 20–49 words, coverage below 75%, mixed languages or fewer than five distinct words. These thresholds are practical guidelines. They do not measure the probability of a correct prediction. A borderline result means the model score is close to the next level boundary.
+
 Passages over 350 words are grouped into sections of roughly 200 words. The worker grades the sections in one batch, averages raw scores by word count and applies the CEFR cutpoints. The explanation compares whole-passage statistics with profiles from ELG reference texts.
 
-Vocabulary hints run locally after scoring. Curated phrases, Dutch place names, grammatical patterns and nearby words help choose an English meaning. For example, try *Ik woon in Leiden. Ik zit op de bank. De bank geeft rente op mijn spaargeld.* The study list keeps the two meanings of *bank* with their own example sentences. When you export both senses together, the Anki file labels them *bank (1)* and *bank (2)*. A standalone *den* keeps its tree meaning. These rules cover selected cases and can miss names or choose the wrong meaning, especially with unusual capitalization or little context. Manually pinned vocabulary stays in the study list and exports across filters.
+Vocabulary hints work independently of scoring. Curated phrases, Dutch place names, grammatical patterns and nearby words help choose an English meaning. For example, try *Ik woon in Leiden. Ik zit op de bank. De bank geeft rente op mijn spaargeld.* The study list keeps the two meanings of *bank* with their own example sentences. When you export both senses together, the Anki file labels them *bank (1)* and *bank (2)*. A standalone *den* keeps its tree meaning. These rules cover selected cases and can miss names or choose the wrong meaning, especially with unusual capitalization or little context. Manually pinned vocabulary stays in the study list and exports across filters.
 
-Service Worker (`v1.9.0`) installs the entire release, including the dictionary, model, JavaScript and WASM files. Open the app online and let setup finish before going offline. Close other open tabs of the app to activate a newly installed release. When changing deployed files, bump the app version, cache name and versioned URLs together.
+Service Worker (`v1.10.0`) installs the entire release, including the dictionary, model, JavaScript and WASM files. Open the app online and let setup finish before going offline. Close other open tabs of the app to activate a newly installed release. When changing deployed files, bump the app version, cache name and versioned URLs together.
 
 ### Model 1.7.0 evaluation
 
@@ -107,6 +119,9 @@ Training checks Python and JavaScript features on every passage at float32 preci
 │   ├── features.js       # Shared Dutch tokenizer, separable-verb & compound engine, 11-feature extractor
 │   ├── context.js        # Phrase matching and context-sensitive vocabulary hints
 │   ├── context-data.js   # Generated place names, surnames and word forms
+│   ├── expressions.js    # Everyday Dutch expressions and English meanings
+│   ├── quality.js        # Length, language and dictionary coverage checks
+│   ├── language-data.js  # Generated word lists for offline language checks
 │   ├── worker.js         # Dictionary, batched ONNX inference, annotation and lookups
 │   ├── sw.js             # Versioned offline installation and cache
 │   ├── manifest.json     # Standalone PWA install metadata
@@ -127,13 +142,13 @@ LeesNiveau is free and open-source. Feel free to open an Issue for bugs or quirk
 
 ## License & Data Attributions
 
-- **Source Code (`scripts/`, `tests/`, `web/*.html`, `web/*.css`, `web/*.js`):** Released under the [MIT License](LICENSE).
+- **Source Code (`scripts/`, `tests/`, `web/*.html`, `web/*.css`, `web/*.js`):** Released under the [MIT License](LICENSE). The generated datasets in `context-data.js` and `language-data.js` retain the data licenses below.
 - **Bundled runtime**. The [ONNX Runtime Web 1.19.2 files](web/vendor/) come from the npm package's WASM distribution. See the [Microsoft license](web/vendor/LICENSE.txt) and [third-party notices](web/vendor/ThirdPartyNotices.txt).
 - **Compiled Data & Model Artifacts (`web/dictionary.json`, `web/leesniveau_model.onnx`):** Distributed for **non-commercial use only**, subject to the respective licenses of the upstream datasets below. Raw training and lexicon files are not redistributed in this repository.
 
 ### Third-Party Datasets
 - **NT2Lex (Lexical CEFR Levels):** Tack, A., François, T., Desmet, P., & Fairon, C. (2018). *NT2Lex: A CEFR-Graded Lexical Resource for Dutch as a Foreign Language Linked to Open Dutch WordNet.* BEA 2018. Available via [CENTAL / UCLouvain](https://cental.uclouvain.be/cefrlex/nt2lex/) under **CC BY-NC-SA 4.0**.
 - **Wiktionary via kaikki.org (Definitions, inflections and generated context lists):** Derived from English Wiktionary contributors via [kaikki.org](https://kaikki.org/) (`wiktextract`, Ylonen, 2022) under **CC BY-SA 4.0** / **GFDL**.
-- **wordfreq (Zipf Word Frequencies):** Speer, R. (2022). *rspeer/wordfreq*. Code licensed under **Apache 2.0**; frequency data redistributed under **CC BY-SA 4.0**. Credits include the **SUBTLEX** authors (SUBTLEX is freely available data).
+- **wordfreq (Zipf word frequencies and generated language cues):** Speer, R. (2022). *rspeer/wordfreq*. Code licensed under **Apache 2.0**. Frequency data and the derived language lists are distributed under **CC BY-SA 4.0**. Credits include the **SUBTLEX** authors (SUBTLEX is freely available data).
 - **ELG Dutch CEFR Dataset (Model Training Corpus):** Sourced from EDIA / European Language Grid via [UniversalCEFR/elg_cefr_nl](https://huggingface.co/datasets/UniversalCEFR/elg_cefr_nl). The dataset card lists **CC BY-NC 4.0**, while the individual records in the pinned snapshot say **CC BY-NC-SA 4.0**. Confirm the applicable terms with the provider before redistribution. See Breuker, M. (2023), [CEFR Labelling and Assessment Services](https://doi.org/10.1007/978-3-031-17258-8_16).
 - **Supplemental training passages (`data/extra_cefr_nl.json`):** Simplified A1 passages sampled from [UWV/Leesplank_NL_wikipedia_simplifications](https://huggingface.co/datasets/UWV/Leesplank_NL_wikipedia_simplifications), C1 parliamentary resolutions from [vGassen/Dutch-European-Parliament-Adopted-Texts](https://huggingface.co/datasets/vGassen/Dutch-European-Parliament-Adopted-Texts), and C2 Dutch statutory texts from [vGassen/Dutch-Basisbestandwetten-Legislation-Laws-XML-Clean](https://huggingface.co/datasets/vGassen/Dutch-Basisbestandwetten-Legislation-Laws-XML-Clean).

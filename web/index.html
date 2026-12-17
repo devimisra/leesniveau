@@ -12,13 +12,13 @@
   <link rel="icon" type="image/svg+xml" href="./icon.svg" />
   <link rel="icon" type="image/png" sizes="192x192" href="./icon-192.png" />
   <link rel="apple-touch-icon" sizes="192x192" href="./icon-192.png" />
-  <link rel="stylesheet" href="./style.css?v=1.9.0" />
+  <link rel="stylesheet" href="./style.css?v=1.10.0" />
 </head>
 <body>
   <main class="container">
     <header class="app-header">
       <h1>LeesNiveau</h1>
-      <p class="subtitle">Check the reading level (A1–C2) of any Dutch text — private, instant, and works offline after setup</p>
+      <p class="subtitle">Estimate your Dutch text’s reading level (A1–C2) and study vocabulary. Private and available offline after setup.</p>
       <p id="status" role="status" class="status">Loading Dutch dictionary...</p>
     </header>
 
@@ -33,7 +33,7 @@
       <textarea
         id="textInput" aria-label="Dutch text" lang="nl"
         rows="7"
-        placeholder="Paste Dutch text here (Cmd/Ctrl + Enter to grade) or upload a file below..."
+        placeholder="Paste Dutch text here. Aim for 50 or more words for a reading estimate. Press Cmd/Ctrl + Enter to grade."
       ></textarea>
 
       <div id="dropZone" class="controls-row">
@@ -56,7 +56,8 @@
           <span id="scoreText" class="score-meta" hidden></span>
         </div>
 
-        <div class="cefr-scale">
+        <p id="gradeNotice" class="grade-notice" role="status" hidden></p>
+        <div class="cefr-scale" id="cefrScale">
           <div class="cefr-labels">
             <span>A1</span>
             <span>A2</span>
@@ -88,6 +89,11 @@
             <div class="stat-label">Advanced words (B2+)</div>
           </div>
         </div>
+
+        <p id="coverageHint" class="coverage-hint">
+          <strong id="dictionaryCoverage"></strong>
+          <span id="coverageDetail"></span>
+        </p>
 
         <div id="chunkSummaryBar" class="chunk-summary" hidden>
           <span id="chunkSummaryLabel" class="chunk-summary-label">Sections:</span>
@@ -173,7 +179,7 @@
           </div>
         </div>
 
-        <p class="reader-hint">Words matching your filter plus any words you manually pinned. Anki and CSV exports include definitions and original sentences.</p>
+        <p class="reader-hint">Regrading the same text keeps your pins and removals. A new passage, Clear or a reload resets them. Exports include visible words, definitions and example sentences.</p>
         <ul id="vocabList" class="vocab-list"></ul>
       </div>
     </section>
@@ -193,6 +199,6 @@
     <button id="popupStudyBtn" type="button" class="popup-study-btn">+ Pin to Study List</button>
   </div>
 
-  <script type="module" src="./app.js?v=1.9.0"></script>
+  <script type="module" src="./app.js?v=1.10.0"></script>
 </body>
 </html>

@@ -1,5 +1,6 @@
-import {formLemmas} from "./context-data.js?v=1.9.0";
-import {contextualLookups} from "./context.js?v=1.9.0";
+import {assessPassage} from "./quality.js?v=1.10.0";
+import {formLemmas} from "./context-data.js?v=1.10.0";
+import {contextualLookups} from "./context.js?v=1.10.0";
 import {
   preparePassage,
   classifyResolvedEntry,
@@ -9,7 +10,7 @@ import {
   getBorderlineNote,
   scoreToBarPercent,
   escapeHtml
-} from "./features.js?v=1.9.0";
+} from "./features.js?v=1.10.0";
 
 const formBases = new Map(formLemmas);
 let dictionary = null;
@@ -302,7 +303,18 @@ async function score(rows) {
 export async function analyze(input, dict, meta, predict = score) {
   const text = input.normalize("NFC");
   const {sentences, overall, sections} = preparePassage(text, dict, meta);
-  if (!overall) return {empty: true};
+  if (!overall) return {empty: true, message: /\p{L}/u.test(text)
+    ? "No Dutch words found. Try a passage written mainly in Dutch."
+    : "Enter a Dutch sentence to grade."};
+  const quality = assessPassage(text, sentences, dict);
+  const result = {
+    empty: false, quality, stats: overall.stats,
+    ...renderAnnotatedText(text, sentences, dict, meta)
+  };
+  if (quality.reason) {
+    return {...result, predLabel: null, levelDesc: "No reading estimate", borderlineText: "",
+      markerPercent: null, chunkSummary: null, whyDrivers: []};
+  }
   const {thresholds, labels} = meta;
   const split = sections.length > 1;
   const scores = await predict(split ? sections.map(c => c.features) : [overall.features]);
@@ -314,17 +326,18 @@ export async function analyze(input, dict, meta, predict = score) {
       sections.reduce((sum,c) => sum + c.words, 0)
     : scores[0];
   const predLabel = labels[applyThresholds(finalScore, thresholds)];
+  if (split) {
+    quality.warnings.push("Long passage. Compare the section levels below.");
+  }
   return {
-    empty: false, predLabel, levelDesc: CEFR_DESCRIPTIONS[predLabel],
+    ...result, predLabel, levelDesc: CEFR_DESCRIPTIONS[predLabel],
     borderlineText: getBorderlineNote(finalScore, thresholds, labels)
       .replace(/^\s*·\s*/, "").replace(/^b/, "B"),
     markerPercent: scoreToBarPercent(finalScore, thresholds),
-    stats: overall.stats,
     chunkSummary: split ? {
       chunkCount: sections.length,
       levelDistribution: Array.from(scores, value => labels[applyThresholds(value, thresholds)])
     } : null,
-    ...renderAnnotatedText(text, sentences, dict, meta),
     whyDrivers: buildWhyThisLevel(overall.features, predLabel, meta)
   };
 }

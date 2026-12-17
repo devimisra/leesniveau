@@ -207,6 +207,27 @@ button,
   color: #991b1b;
 }
 
+.grade-notice {
+  margin: 0 0 14px;
+  padding: 10px 12px;
+  border-left: 3px solid #d97706;
+  border-radius: 4px;
+  background: #fffbeb;
+  color: #854d0e;
+  font-size: 0.92rem;
+}
+
+.coverage-hint {
+  font-size: 0.85rem;
+  color: var(--muted);
+  margin: 10px 0 0;
+}
+
+.coverage-hint strong {
+  color: var(--text);
+  margin-right: 6px;
+}
+
 .score-meta {
   color: var(--muted);
   font-size: 0.95rem;
@@ -260,6 +281,10 @@ button,
   .stats-grid {
     grid-template-columns: repeat(2, 1fr);
   }
+}
+
+.stats-grid:has(.stat-card[hidden]) {
+  grid-template-columns: repeat(2, 1fr);
 }
 
 .stat-card {

@@ -3,7 +3,7 @@
   "private": true,
   "type": "module",
   "scripts": {
-    "test": "node tests/worker.mjs && node tests/vocabulary.mjs",
+    "test": "node tests/worker.mjs && node tests/vocabulary.mjs && node tests/expressions.mjs && node tests/quality.mjs",
     "test:browser": "node tests/browser.cjs"
   },
   "devDependencies": {

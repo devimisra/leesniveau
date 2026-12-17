@@ -1,7 +1,7 @@
-import { escapeHtml } from "./features.js?v=1.9.0";
-import { normalizeUpload } from "./uploads.js?v=1.9.0";
+import { escapeHtml } from "./features.js?v=1.10.0";
+import { normalizeUpload } from "./uploads.js?v=1.10.0";
 
-const APP_VERSION = "1.9.0";
+const APP_VERSION = "1.10.0";
 
 const SAMPLE_TEXTS = {
   a2:
@@ -42,6 +42,11 @@ const resultsSectionEl = document.getElementById("resultsSection");
 const levelBadgeEl = document.getElementById("levelBadge");
 const levelDescEl = document.getElementById("levelDesc");
 const scoreTextEl = document.getElementById("scoreText");
+const gradeNoticeEl = document.getElementById("gradeNotice");
+const cefrScaleEl = document.getElementById("cefrScale");
+const whyPanelEl = document.getElementById("whyPanel");
+const coverageEl = document.getElementById("dictionaryCoverage");
+const coverageDetailEl = document.getElementById("coverageDetail");
 const markerEl = document.getElementById("scoreMarker");
 const wordCountEl = document.getElementById("wordCount");
 const avgSentLenEl = document.getElementById("avgSentLen");
@@ -71,6 +76,7 @@ let popupAnchor = null;
 let popupScrollY = 0;
 let ready = false;
 let worker = null;
+let studyText = "";
 let lastVocabItems = [];
 let lastSentenceTexts = [];
 let lastContextLookups = [];
@@ -290,8 +296,6 @@ function invalidate() {
   lastVocabItems = [];
   lastSentenceTexts = [];
   lastContextLookups = [];
-  removedVocabKeys.clear();
-  customVocabMap.clear();
   vocabListEl.replaceChildren();
   exportCsvBtn.disabled = exportAnkiBtn.disabled = true;
   fileInputEl.value = "";
@@ -300,9 +304,16 @@ function invalidate() {
   return revision;
 }
 
+function resetStudyList(text = "") {
+  studyText = text;
+  removedVocabKeys.clear();
+  customVocabMap.clear();
+  activeVocabFilter = "all";
+}
+
 async function runGrade() {
   const request = invalidate();
-  const text = textInputEl.value.trim();
+  const text = textInputEl.value.trim().normalize("NFC");
   if (!text) return;
   gradeBtn.disabled = true;
   try {
@@ -311,23 +322,31 @@ async function runGrade() {
     statusEl.textContent = "Analyzing text…";
     const res = await callWorker("ANALYZE", {text});
     if (request !== revision) return;
+    if (studyText !== text) resetStudyList(text);
     if (res.empty) {
-      statusEl.textContent = "Enter a Dutch sentence to grade.";
+      statusEl.textContent = res.message;
       return;
     }
     statusEl.textContent = READY;
-    activeVocabFilter = "all";
-    levelBadgeEl.textContent = res.predLabel;
-    levelBadgeEl.className = `level-badge level-${res.predLabel.toLowerCase()}`;
+    const graded = Boolean(res.predLabel);
+    levelBadgeEl.hidden = cefrScaleEl.hidden = whyPanelEl.hidden = !graded;
+    levelBadgeEl.textContent = res.predLabel ?? "";
+    levelBadgeEl.className = graded ? "level-badge level-" + res.predLabel.toLowerCase() : "";
+    const {reason, warnings, coverage, recognized} = res.quality;
+    gradeNoticeEl.textContent = reason || warnings.join(" ");
+    gradeNoticeEl.hidden = !gradeNoticeEl.textContent;
+    coverageEl.textContent = Math.round(100 * coverage) + "% dictionary coverage";
+    coverageDetailEl.textContent = recognized + " of " + res.stats.numWords + (res.stats.numWords === 1 ? " word matched." : " words matched, including repeats.");
     if (levelDescEl) levelDescEl.textContent = res.levelDesc;
     scoreTextEl.textContent = res.borderlineText;
     scoreTextEl.hidden = !res.borderlineText;
-    markerEl.style.left = `${res.markerPercent}%`;
+    if (graded) markerEl.style.left = `${res.markerPercent}%`;
 
     wordCountEl.textContent = String(res.stats.numWords);
     avgSentLenEl.textContent = res.stats.avgSentLen.toFixed(1);
-    a1a2PctEl.textContent = `${Math.round(res.stats.a1a2Pct)}%`;
-    b2PlusPctEl.textContent = `${Math.round(res.stats.b2PlusPct)}%`;
+    a1a2PctEl.parentElement.hidden = b2PlusPctEl.parentElement.hidden = !graded;
+    a1a2PctEl.textContent = graded ? `${Math.round(res.stats.a1a2Pct)}%` : "—";
+    b2PlusPctEl.textContent = graded ? `${Math.round(res.stats.b2PlusPct)}%` : "—";
 
     renderChunkSummary(res.chunkSummary);
     renderWhyDrivers(res.predLabel, res.whyDrivers);
@@ -505,6 +524,7 @@ gradeBtn.addEventListener("click", runGrade);
 textInputEl.addEventListener("input", invalidate);
 clearBtn.addEventListener("click", () => {
   textInputEl.value = "";
+  resetStudyList();
   invalidate();
   renderChunkSummary(null);
   whyListEl.replaceChildren();

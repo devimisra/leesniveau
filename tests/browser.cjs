@@ -91,7 +91,53 @@ async function main() {
       assert.match(output, /vertraging oplopen.*to experience a delay/);
       assert.doesNotMatch(output, /pine tree|tenement|eyelid|to run/);
     }
+    async function grade(text) {
+      if (text !== undefined) await page.fill("#textInput", text);
+      await page.click("#gradeBtn");
+      await page.waitForSelector("#resultsSection:visible");
+    }
+    const removeDutch = page.getByRole("button", {name:"Remove Nederlands", exact:true});
+    const removeCity = page.getByRole("button", {name:"Remove Den Haag", exact:true});
+    assert.match(await page.textContent("#gradeNotice"), /Short sample/);
+    await removeDutch.click();
+    await page.click('[data-filter="phrase"]');
+    await grade();
+    assert.equal(await page.getAttribute('[data-filter="phrase"].filter-btn', "aria-pressed"), "true");
+    assert.equal(await removeCity.count(), 1);
+    await page.click('[data-filter="all"].filter-btn');
+    assert.equal(await removeDutch.count(), 0);
     await sample("c1", /^C1$/);
+    assert.equal(await removeCity.count(), 0);
+    await sample("b2", /^B[12]$/);
+    assert.equal(await removeDutch.count(), 1);
+    await removeDutch.click();
+    await page.click("#clearBtn");
+    await sample("b2", /^B[12]$/);
+    assert.equal(await removeDutch.count(), 1);
+    for (const width of [320, 375, 390, 768]) {
+      await page.setViewportSize({width, height:800});
+      assert.ok(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth), "Overflow at " + width);
+    }
+    await page.setViewportSize({width:1280, height:720});
+    await grade("The train arrives on time.");
+    assert.match(await page.textContent("#gradeNotice"), /another language/);
+    for (const id of ["levelBadge", "cefrScale", "whyPanel", "chunkSummaryBar", "a1a2Pct", "b2PlusPct"]) {
+      assert.equal(await page.isVisible("#" + id), false, id);
+    }
+    await grade("xyzzy abcdefg qwerty");
+    assert.match(await page.textContent("#gradeNotice"), /dictionary/);
+    assert.equal(await page.textContent("#dictionaryCoverage"), "0% dictionary coverage");
+    await grade("Het regent vandaag. Ik hou van jou. Ik heb zin in koffie. Ik heb gelijk. Het project loopt uit.");
+    assert.match(await page.textContent("#gradeNotice"), /20 words/);
+    assert.match(await page.textContent("#coverageDetail"), /19 of 19/);
+    await checkMeaning("regent", 0, "regenen", /to rain/);
+    await checkMeaning("hou", 0, "houden van", /to love/);
+    await checkMeaning("zin", 0, "zin hebben in", /to feel like/);
+    await checkMeaning("gelijk", 0, "gelijk hebben", /to be right/);
+    for (const token of ["loopt", "uit"]) await checkMeaning(token, 0, "uitlopen", /to run late/);
+    await grade("Ik lees vandaag een boek. ".repeat(10));
+    assert.equal(await page.isVisible("#gradeNotice"), false);
+    assert.equal(await page.isVisible("#cefrScale"), true);
     await page.fill("#textInput", "Mijn ouders houden van dieren. Ik woon in Dieren. Mevrouw Witte zag witte vogels.");
     await page.click("#gradeBtn");
     await page.waitForSelector("#resultsSection:visible");
