@@ -1,5 +1,5 @@
 {
-  "name": "LeesNiveau — Dutch CEFR Readability & Vocabulary Grader",
+  "name": "LeesNiveau | Dutch CEFR Readability & Vocabulary Grader",
   "short_name": "LeesNiveau",
   "description": "100% client-side Dutch CEFR text readability analyzer and i+1 vocabulary helper.",
   "start_url": "./index.html",

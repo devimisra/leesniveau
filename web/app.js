@@ -1,7 +1,7 @@
-import { escapeHtml } from "./features.js?v=1.11.1";
-import { normalizeUpload } from "./uploads.js?v=1.11.1";
+import { escapeHtml } from "./features.js?v=1.11.2";
+import { normalizeUpload } from "./uploads.js?v=1.11.2";
 
-const APP_VERSION = "1.11.1";
+const APP_VERSION = "1.11.2";
 
 const SAMPLE_TEXTS = {
   a2:
@@ -184,6 +184,11 @@ function renderWhyDrivers(predLabel, drivers) {
   }
 }
 
+// Keep dictionary punctuation consistent in lookups and exports without changing source sentences.
+function formatDefinition(text) {
+  return text.replace(/ *\u2014 */g, ", ");
+}
+
 function getVisibleVocabItems(vocabItems) {
   const base =
     activeVocabFilter === "all"
@@ -288,7 +293,7 @@ function syncPopupStudyBtn() {
   popupStudyBtnEl.classList.toggle("is-added", inList);
 }
 
-const READY = "Ready — paste Dutch text or drop a file below.";
+const READY = "Ready. Paste Dutch text or drop a file below.";
 
 function invalidate() {
   revision++;
@@ -353,14 +358,15 @@ async function runGrade() {
     wordCountEl.textContent = String(res.stats.numWords);
     avgSentLenEl.textContent = res.stats.avgSentLen.toFixed(1);
     a1a2PctEl.parentElement.hidden = b2PlusPctEl.parentElement.hidden = !graded;
-    a1a2PctEl.textContent = graded ? `${Math.round(res.stats.a1a2Pct)}%` : "—";
-    b2PlusPctEl.textContent = graded ? `${Math.round(res.stats.b2PlusPct)}%` : "—";
+    a1a2PctEl.textContent = graded ? `${Math.round(res.stats.a1a2Pct)}%` : "";
+    b2PlusPctEl.textContent = graded ? `${Math.round(res.stats.b2PlusPct)}%` : "";
 
     renderChunkSummary(res.chunkSummary);
     renderWhyDrivers(res.predLabel, res.whyDrivers);
     lastSentenceTexts = res.sentenceTexts || [];
     lastContextLookups = res.contextLookups || [];
     annotatedTextEl.innerHTML = res.annotatedHtml;
+    for (const item of res.vocabItems) item.definition = formatDefinition(item.definition);
     lastVocabItems = res.vocabItems;
     applyVocabFilter();
     resultsSectionEl.hidden = false;
@@ -407,13 +413,14 @@ annotatedTextEl.addEventListener("click", async e => {
   span.tabIndex = 0;
   popupWordEl.textContent = info.lemma;
   popupMetaEl.textContent = info.tag;
-  popupDefEl.textContent = info.meaning;
+  const definition = formatDefinition(info.meaning);
+  popupDefEl.textContent = definition;
 
   const sentIdx = Number(span.dataset.sent ?? -1);
   activePopupItem = {
     key: info.key,
     word: info.lemma,
-    definition: info.meaning,
+    definition,
     badge: info.badge,
     cssKey: info.cssKey,
     cefrRank: info.cefrRank,

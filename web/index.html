@@ -3,7 +3,7 @@
 <head>
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-  <title>LeesNiveau — Dutch CEFR Reading-Level Checker</title>
+  <title>LeesNiveau | Dutch CEFR Reading-Level Checker</title>
   <meta name="theme-color" content="#1e3a8a" />
   <meta name="apple-mobile-web-app-capable" content="yes" />
   <meta name="apple-mobile-web-app-status-bar-style" content="default" />
@@ -12,13 +12,13 @@
   <link rel="icon" type="image/svg+xml" href="./icon.svg" />
   <link rel="icon" type="image/png" sizes="192x192" href="./icon-192.png" />
   <link rel="apple-touch-icon" sizes="192x192" href="./icon-192.png" />
-  <link rel="stylesheet" href="./style.css?v=1.11.1" />
+  <link rel="stylesheet" href="./style.css?v=1.11.2" />
 </head>
 <body>
   <main class="container">
     <header class="app-header">
       <h1>LeesNiveau</h1>
-      <p class="subtitle">Estimate your Dutch text’s reading level (A1–C2) and study vocabulary. Private and available offline after setup.</p>
+      <p class="subtitle">Estimate your Dutch text’s reading level (A1 to C2) and study vocabulary. Private and available offline after setup.</p>
       <p id="status" role="status" class="status">Loading Dutch dictionary...</p>
     </header>
 
@@ -144,7 +144,7 @@
             <li><span class="dot dot-b1"></span><strong>B1 (Intermediate):</strong> Everyday work, study, and general news vocabulary.</li>
             <li><span class="dot dot-b2"></span><strong>B2 (Upper-Intermediate):</strong> More abstract, formal, or opinion-article vocabulary.</li>
             <li><span class="dot dot-c1"></span><strong>C1 (Advanced):</strong> Specialized, academic, or policy-level vocabulary.</li>
-            <li><span class="dot dot-rare"></span><strong>Rare / Compound:</strong> Uncommon words not on the standard A1–C1 Dutch curriculum list—often long Dutch compounds (like <em>industriestrategie</em>) that you can click to see broken down.</li>
+            <li><span class="dot dot-rare"></span><strong>Rare / Compound:</strong> Uncommon words outside the standard A1–C1 Dutch curriculum list. Click a compound like <em>industriestrategie</em> to see its parts.</li>
             <li><span class="dot dot-phrase"></span><strong>Phrases and abbreviations</strong> such as <em>Tweede Kamer</em> and <em>AVG</em> have no CEFR label. Select this filter or Show all to see them.</li>
           </ul>
         </details>
@@ -190,7 +190,7 @@
     </section>
 
     <footer class="app-footer">
-      Runs completely in your browser — your text is never sent to a server. Dictionary data: NT2Lex (CC BY-NC-SA 4.0), Wiktionary via kaikki.org (CC BY-SA 4.0), and wordfreq (CC BY-SA 4.0).<span id="versionFooter" class="footer-version"></span><span id="offlineStatus" role="status"></span>
+      LeesNiveau runs in your browser. Your text stays on your device. Dictionary data: NT2Lex (CC BY-NC-SA 4.0), Wiktionary via kaikki.org (CC BY-SA 4.0), and wordfreq (CC BY-SA 4.0).<span id="versionFooter" class="footer-version"></span><span id="offlineStatus" role="status"></span>
     </footer>
   </main>
 
@@ -204,6 +204,6 @@
     <button id="popupStudyBtn" type="button" class="popup-study-btn">+ Pin to Study List</button>
   </div>
 
-  <script type="module" src="./app.js?v=1.11.1"></script>
+  <script type="module" src="./app.js?v=1.11.2"></script>
 </body>
 </html>

@@ -253,7 +253,7 @@ The ELG download pins the source revision. The supplementary collector preserves
 └── .github/workflows/    # Python, Node and Chrome checks and GitHub Pages deployment
 ```
 
-The Service Worker (`v1.11.1`) caches the entire release, including the dictionary, model, JavaScript and WASM files. When changing deployed files, update the app version, cache name and versioned URLs together.
+The Service Worker (`v1.11.2`) caches the entire release, including the dictionary, model, JavaScript and WASM files. When changing deployed files, update the app version, cache name and versioned URLs together.
 
 </details>
 

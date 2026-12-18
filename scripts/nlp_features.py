@@ -36,7 +36,7 @@ SENT_SPLIT_RE = re.compile(r"[.!?]+(?:\s+|$)|\r?\n+")
 CLAUSE_WORDS = set(
     "en maar want of dus omdat dat toen terwijl hoewel indien zodat waardoor waarbij als wanneer omtrent".split()
 )
-CLAUSE_PUNCTUATION = re.compile(r"[,;:()–—]")
+CLAUSE_PUNCTUATION = re.compile(r"[,;:()\u2013\u2014]")
 WORD_RE = re.compile(r"[A-Za-zÀ-ÖØ-öø-ÿ]+(?:['-][A-Za-zÀ-ÖØ-öø-ÿ]+)*")
 RARE_ZIPF_THRESHOLD = 4.0
 

@@ -383,7 +383,7 @@ export function splitSentences(text) {
     for (const match of source.matchAll(WORD_RE)) {
       const raw = match[0];
       const boundary = CLAUSE_SPLIT_RE.test(raw);
-      if (boundary || /[,;:()–—]/.test(source.slice(last, match.index))) {
+      if (boundary || /[,;:()\u2013\u2014]/.test(source.slice(last, match.index))) {
         if (clause.length) clauses.push(clause);
         clause = [];
       }
